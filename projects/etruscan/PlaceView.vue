@@ -63,6 +63,7 @@ const selectedDatasetLabel = computed(() => {
 });
 
 watch(sort, (mode) => {
+    showAllPhotos.value = false;
     if (mode === 'year' && contentRequest) loadPhotoPages(contentRequest);
 });
 
