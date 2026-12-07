@@ -1,6 +1,7 @@
 <script setup>
 import { ref, onMounted, onBeforeUnmount, computed, watch } from 'vue';
 import PlaceViewCard from "./PlaceViewCard.vue";
+import MapComponent from "@/components/MapComponent.vue";
 import i18n from '../../src/translations/etruscan';
 import { etruscanStore } from "./settings/store";
 import { useRoute } from 'vue-router';
