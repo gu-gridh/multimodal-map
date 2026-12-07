@@ -250,8 +250,10 @@ function createPlaceURL() {
 
 function watchMasonry(gallery, items, itemSelector) {
     let masonry;
+    const observer = new ResizeObserver(() => masonry?.resize());
     watch([gallery, items], ([element], [previousElement]) => {
         if (element !== previousElement) {
+            observer.disconnect();
             masonry?.destroy();
             masonry = element ? new Masonry(element, {
                 itemSelector,
@@ -259,12 +261,16 @@ function watchMasonry(gallery, items, itemSelector) {
                 gutter: 8,
                 percentPosition: true,
             }) : null;
+            if (element) observer.observe(element);
             return;
         }
         masonry?.reloadItems();
         masonry?.layout();
     }, { flush: 'post' });
-    onBeforeUnmount(() => masonry?.destroy());
+    onBeforeUnmount(() => {
+        observer.disconnect();
+        masonry?.destroy();
+    });
 }
 </script>
 
