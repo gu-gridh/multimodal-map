@@ -7,10 +7,10 @@ export class DianaClient {
     this.project = project;
   }
 
-  async list(type, params = {}) {
+  async list(type, params = {}, signal) {
     const response = await axios.get(
       `${DIANA_BASE}${this.project}/${type}/`,
-      { params }
+      { params, signal }
     );
     return response.data;
   }

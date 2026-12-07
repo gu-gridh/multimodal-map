@@ -1,7 +1,6 @@
 <script setup>
-import { ref, onMounted, computed, nextTick, watch } from 'vue';
+import { ref, onMounted, onBeforeUnmount, computed, watch } from 'vue';
 import PlaceViewCard from "./PlaceViewCard.vue";
-import MapComponent from "@/components/MapComponent.vue";
 import i18n from '../../src/translations/etruscan';
 import { etruscanStore } from "./settings/store";
 import { useRoute } from 'vue-router';
@@ -9,21 +8,28 @@ import apiConfig from "./settings/apiConfig";
 import Masonry from 'masonry-layout';
 import { DianaClient } from "./settings/diana.js";
 
-const msnry = ref(null);
-const plansMsnry = ref(null);
+const photoGallery = ref(null);
+const plansGallery = ref(null);
 const sort = ref('type');
 const etruscan = etruscanStore();
-const groupedByYear = ref({});
 const id = computed(() => etruscan.placeId);
 const dianaClient = new DianaClient("etruscantombs");
-const images = ref([]);
+const initialPhotoLimit = 8;
+const yearPhotoLimit = 500;
+const photos = ref([]);
+const showAllPhotos = ref(false);
+const images = computed(() => (showAllPhotos.value ? photos.value : photos.value.slice(0, initialPhotoLimit))
+    .filter(photo => photo.published));
 const plans = ref([]);
 const route = useRoute();
 const nextPageUrl = ref(null);
-const hasMoreImages = ref(true);
+const canShowMorePhotos = computed(() => Boolean(nextPageUrl.value) ||
+    (!showAllPhotos.value && photos.value.length > initialPhotoLimit));
 const isLoading = ref(false);
 const selectedDatasetId = ref("");
 const datasets = ref([]);
+const placeRequest = new AbortController();
+let contentRequest;
 defineProps({
     name: String,
 });
@@ -40,7 +46,14 @@ const combined3DModels = computed(() => [
 ]);
 
 const sortedGroupedByYear = computed(() => {
-    return Object.entries(groupedByYear.value)
+    const groups = {};
+    const yearPhotos = photos.value.slice(0, yearPhotoLimit).filter(photo => photo.published);
+    for (const item of [...yearPhotos, ...plans.value, ...observations.value, ...documents.value,
+    ...pointcloud.value, ...texturedMeshModels.value, ...panoramas.value]) {
+        const year = new Date(item.date).getFullYear();
+        (groups[year] ??= []).push(item);
+    }
+    return Object.entries(groups)
         .sort((a, b) => parseInt(b[0]) - parseInt(a[0]));
 });
 
@@ -48,9 +61,12 @@ const selectedDatasetLabel = computed(() => {
     return datasets.value.find(dataset => dataset.id.toString() === selectedDatasetId.value)?.short_name || "All datasets";
 });
 
-watch(() => sort.value, async () => {
-    await loadContent();
+watch(sort, (mode) => {
+    if (mode === 'year' && contentRequest) loadPhotoPages(contentRequest);
 });
+
+watchMasonry(photoGallery, images, '.gallery__item');
+watchMasonry(plansGallery, plans, '.plan-gallery__item');
 
 function isImage(item) {
     return 'iiif_file' in item;
@@ -101,21 +117,25 @@ function selectSort(value, event) {
     closeDropdown(event);
 }
 
-async function selectDataset(value, event) {
-    selectedDatasetId.value = value;
+function selectDataset(value, event) {
     closeDropdown(event);
-    await loadContent();
+    if (selectedDatasetId.value === value) return;
+    selectedDatasetId.value = value;
+    if (contentRequest) loadContent();
+}
+
+async function fetchJson(url, signal) {
+    const response = await fetch(url, { signal });
+    if (!response.ok) throw new Error(`HTTP error ${response.status} for ${url}`);
+    return response.json();
 }
 
 async function fetchDatasets() {
-    if (!id.value) return;
-
     try {
-        const response = await fetch(`${apiConfig.DATASET}?tomb=${id.value}`);
-        const data = await response.json();
+        const data = await fetchJson(`${apiConfig.DATASET}?tomb=${id.value}`, placeRequest.signal);
         datasets.value = data.results?.filter(dataset => dataset.published) || [];
     } catch (error) {
-        console.error(error);
+        if (!placeRequest.signal.aborted) console.error(error);
     }
 }
 
@@ -127,117 +147,100 @@ function toggleLanguage() {
     }
 }
 
-async function fetchMoreImages() {
-    if (!hasMoreImages.value || !nextPageUrl.value) {
-        return;
-    }
+function fetchMoreImages() {
+    showAllPhotos.value = true;
+    loadPhotoPages(contentRequest);
+}
+
+async function loadPhotoPages(request) {
+    if (isLoading.value || !nextPageUrl.value ||
+        (!showAllPhotos.value && photos.value.length >= yearPhotoLimit)) return;
+    const { signal } = request;
     isLoading.value = true;
 
     try {
-        const newImages = [];
         while (nextPageUrl.value) {
-            const response = await fetch(nextPageUrl.value);
-            if (!response.ok) {
-                throw new Error(`HTTP error! status: ${response.status}`);
+            const url = new URL(nextPageUrl.value, apiConfig.IMAGE);
+            if (url.searchParams.has('offset')) {
+                const remaining = showAllPhotos.value ? yearPhotoLimit : yearPhotoLimit - photos.value.length;
+                url.searchParams.set('limit', String(remaining));
             }
-            const data = await response.json();
+            const data = await fetchJson(url, signal);
+            if (signal.aborted) return;
+            photos.value = [...photos.value, ...data.results];
+            nextPageUrl.value = data.next?.replace(/^http:/, 'https:') ?? null;
 
-            nextPageUrl.value = data.next && data.next.startsWith('http://')
-                ? data.next.replace('http://', 'https://')
-                : data.next;
-
-            hasMoreImages.value = !!data.next;
-
-            newImages.push(...data.results.filter((image) => image.published));
+            if (!showAllPhotos.value && (sort.value !== 'year' || photos.value.length >= yearPhotoLimit)) break;
         }
-        images.value = [...images.value, ...newImages];
-
-        groupAndSortByYear([...images.value, ...plans.value, ...observations.value, ...documents.value, ...pointcloud.value, ...texturedMeshModels.value, ...panoramas.value]);
-
-        await nextTick();
-        await nextFrame();
-
-        layoutMasonry(msnry.value);
     } catch (error) {
-        console.error("Failed to fetch more images:", error);
+        if (!signal.aborted) console.error('Failed to fetch photos:', error);
     } finally {
-        isLoading.value = false;
+        if (!signal.aborted) isLoading.value = false;
     }
 }
 
 onMounted(async () => {
     let urlId = route.params.name;
+    if (Array.isArray(urlId)) urlId = urlId[0];
+    urlId = urlId.split('/').pop().split('_').slice(1).join('_').replace(/_/g, '%20');
 
-    if (Array.isArray(urlId)) {
-        urlId = urlId[0];
+    try {
+        const data = await fetchJson(`${apiConfig.PLACE}?name=${urlId}&depth=1`, placeRequest.signal);
+        if (placeRequest.signal.aborted) return;
+        if (data.features?.length) etruscan.placeId = data.features[0].id;
+        if (!id.value) return;
+
+        fetchDatasets();
+        loadContent();
+    } catch (error) {
+        if (!placeRequest.signal.aborted) console.error(error);
     }
-
-    urlId = urlId.split('/').pop().split('_').slice(1).join('_'); //get everything after the first _ in the URL
-    urlId = urlId.replace(/_/g, '%20'); //replace _ with spaces
-
-    const response = await fetch(`https://diana.dh.gu.se/api/etruscantombs/geojson/place/?name=${urlId}&depth=1`);
-    const data = await response.json();
-
-    if (data.features && data.features.length > 0) {
-        const mainFeature = data.features[0];
-        etruscan.placeId = mainFeature.id;
-    }
-
-    await fetchDatasets();
-    await loadContent();
 });
 
-async function loadContent() {
-    if (!id.value) return;
+onBeforeUnmount(() => {
+    placeRequest.abort();
+    contentRequest?.abort();
+});
 
-    const datasetParam = selectedDatasetId.value ? { dataset: selectedDatasetId.value } : {};
-    const datasetQuery = selectedDatasetId.value ? `&dataset=${selectedDatasetId.value}` : "";
-    const imageLimit = sort.value === 'year' ? 500 : 8;
+function loadContent() {
+    contentRequest?.abort();
+    contentRequest = new AbortController();
+    const { signal } = contentRequest;
+    const tomb = id.value;
+    const dataset = selectedDatasetId.value ? { dataset: selectedDatasetId.value } : {};
 
-    const [fetchedImages, fetchedObservations, fetchedDocuments, fetchedPointclouds, fetchedTexturedMeshModels, fetchedPanoramas, fetchedPlans] = await Promise.all([
-        fetch(`${apiConfig.IMAGE}?tomb=${id.value}&limit=${imageLimit}&type_of_image=2&depth=2${datasetQuery}`).then(res => res.json()),
-        dianaClient.listAll("observation", { place: id.value, ...datasetParam }),
-        dianaClient.listAll("document", { place: id.value, ...datasetParam }),
-        dianaClient.listAll("objectpointcloud", { tomb: id.value, depth: 2, ...datasetParam }),
-        fetch(`https://diana.dh.gu.se/api/etruscantombs/objecttexturedmesh/?tomb=${id.value}&depth=1${datasetQuery}`).then(res => res.json()),
-        dianaClient.listAll("panorama", { tomb: id.value, ...datasetParam }),
-        fetch(`${apiConfig.IMAGE}?tomb=${id.value}&type_of_image=1&type_of_image=5&depth=2${datasetQuery}`).then(res => res.json())
-    ]);
+    photos.value = [];
+    showAllPhotos.value = false;
+    isLoading.value = false;
+    const limit = sort.value === 'year' ? yearPhotoLimit : initialPhotoLimit;
+    const photoParams = new URLSearchParams({ tomb, limit, type_of_image: 2, depth: 2, ...dataset });
+    nextPageUrl.value = `${apiConfig.IMAGE}?${photoParams}`;
+    loadPhotoPages(contentRequest);
 
-    images.value = fetchedImages.results.filter((image) => image.published);
-    nextPageUrl.value = fetchedImages.next && fetchedImages.next.startsWith('http://')
-        ? fetchedImages.next.replace('http://', 'https://')
-        : fetchedImages.next;
-    hasMoreImages.value = !!fetchedImages.next;
-    observations.value = fetchedObservations;
-    documents.value = fetchedDocuments;
-    pointcloud.value = fetchedPointclouds;
-    texturedMeshModels.value = fetchedTexturedMeshModels.results
-        .filter((model) => model.published)
-        .map((model) => ({ ...model, modelType: 'texturedmesh' }));
-    panoramas.value = fetchedPanoramas
-        .filter((panorama) => panorama.published)
-        .map((panorama) => ({ ...panorama, modelType: 'panorama' }));
-    plans.value = fetchedPlans.results;
-
-    groupAndSortByYear([...images.value, ...plans.value, ...observations.value, ...documents.value, ...pointcloud.value, ...texturedMeshModels.value, ...panoramas.value]);
-
-    await nextTick();
-    await initMasonry();
-}
-
-function groupAndSortByYear(allItems) {
-    groupedByYear.value = {};
-
-    allItems.forEach((item) => {
-        const fullDate = new Date(item.date);
-        const year = fullDate.getFullYear().toString();
-
-        if (!groupedByYear.value[year]) {
-            groupedByYear.value[year] = [];
+    async function loadSection(target, type, params, getItems = data => data.results) {
+        target.value = [];
+        try {
+            const query = new URLSearchParams(params);
+            if (dataset.dataset) query.set('dataset', dataset.dataset);
+            const data = await dianaClient.list(type, query, signal);
+            if (!signal.aborted) target.value = getItems(data);
+        } catch (error) {
+            if (!signal.aborted) console.error(`Failed to fetch ${type}:`, error);
         }
-        groupedByYear.value[year].push(item);
-    });
+    }
+
+    const publishedModels = (modelType) => data => data.results
+        .filter(model => model.published)
+        .map(model => ({ ...model, modelType }));
+
+    loadSection(observations, 'observation', { place: tomb, limit: 500 });
+    loadSection(documents, 'document', { place: tomb, limit: 500 });
+    loadSection(pointcloud, 'objectpointcloud', { tomb, depth: 2, limit: 500 });
+    loadSection(texturedMeshModels, 'objecttexturedmesh', { tomb, depth: 1 }, publishedModels('texturedmesh'));
+    loadSection(panoramas, 'panorama', { tomb, limit: 500 }, publishedModels('panorama'));
+    const planParams = new URLSearchParams({ tomb, type_of_image: 1, depth: 2 });
+    planParams.append('type_of_image', 5);
+    loadSection(plans, 'image', planParams);
 }
 
 function createPlaceURL() {
@@ -245,51 +248,23 @@ function createPlaceURL() {
     window.open(url, "_top");
 }
 
-async function initMasonry() {
-    await nextTick();
-    await nextFrame();
-
-    msnry.value?.destroy?.();
-    plansMsnry.value?.destroy?.();
-    msnry.value = null;
-    plansMsnry.value = null;
-
-    const photoGallery = document.querySelector('.placeview-masonry-gallery');
-    if (photoGallery) {
-        msnry.value = new Masonry(photoGallery, {
-            itemSelector: '.gallery__item',
-            columnWidth: '.gallery__item',
-            gutter: 8,
-            percentPosition: true,
-        });
-        layoutMasonry(msnry.value);
-    }
-
-    const plansGallery = document.querySelector('.plans-masonry-gallery');
-    if (plansGallery) {
-        plansMsnry.value = new Masonry(plansGallery, {
-            itemSelector: '.plan-gallery__item',
-            columnWidth: '.plan-gallery__item',
-            gutter: 8,
-            percentPosition: true,
-        });
-        layoutMasonry(plansMsnry.value);
-    }
-}
-
-function layoutMasonry(instance) {
-    instance?.reloadItems();
-    instance?.layout();
-}
-
-function nextFrame() {
-    return new Promise(resolve => {
-        if (typeof requestAnimationFrame === 'function') {
-            requestAnimationFrame(resolve);
-        } else {
-            resolve();
+function watchMasonry(gallery, items, itemSelector) {
+    let masonry;
+    watch([gallery, items], ([element], [previousElement]) => {
+        if (element !== previousElement) {
+            masonry?.destroy();
+            masonry = element ? new Masonry(element, {
+                itemSelector,
+                columnWidth: itemSelector,
+                gutter: 8,
+                percentPosition: true,
+            }) : null;
+            return;
         }
-    });
+        masonry?.reloadItems();
+        masonry?.layout();
+    }, { flush: 'post' });
+    onBeforeUnmount(() => masonry?.destroy());
 }
 </script>
 
@@ -431,7 +406,7 @@ function nextFrame() {
                     <div class="type-row" v-if="plans.length > 0">
                         <div class="gallery-label">{{ $t('drawings') }}</div>
                         <div class="type-items">
-                            <div class="plans-masonry-gallery">
+                            <div ref="plansGallery" class="plans-masonry-gallery">
                                 <div v-for="(image, index) in plans" :key="index" class="plan-gallery__item">
                                     <div class="masonry-image" v-if="'iiif_file' in image"
                                         :style="getAspectStyle(image)">
@@ -456,13 +431,13 @@ function nextFrame() {
                             <a :href="`${apiConfig.ADMIN_IMAGE}?q=${route.params.name}`">
                                 <div>{{ $t('photographs') }}</div>
                             </a>
-                            <button class="show-button theme-color-background" v-if="nextPageUrl"
+                            <button class="show-button theme-color-background" v-if="canShowMorePhotos"
                                 @click="fetchMoreImages" :disabled="isLoading">
                                 {{ $t('showall') }}
                             </button>
                         </div>
                         <div class="type-items">
-                            <div class="placeview-masonry-gallery">
+                            <div ref="photoGallery" class="placeview-masonry-gallery">
                                 <div v-for="(image, index) in images" :key="index" class="gallery__item">
                                     <div class="masonry-image" v-if="'iiif_file' in image"
                                         :style="getAspectStyle(image)">
