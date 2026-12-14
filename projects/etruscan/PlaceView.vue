@@ -807,9 +807,14 @@ a:visited {
 }
 
 .circle {
+    --circle-scale: 0.9;
     border-radius: 50%;
     background-color: rgb(180, 200, 180);
-    transform: scale(0.90);
+    transform: scale(var(--circle-scale));
+}
+
+.circle .meta-data-overlay-center .meta-data-overlay-text {
+    transform: scale(calc(1 / var(--circle-scale)));
 }
 
 .circle-small {
