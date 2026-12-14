@@ -492,7 +492,7 @@ function watchMasonry(gallery, items, itemSelector) {
                             <div v-for="(item, index) in items" :key="index"
                                 :class="(isImage(item) || isPointcloud(item) || isTexturedMeshModel(item) || isPanorama(item)) ? 'image-placeholder square' : ''">
                                 <!-- If the item is an image -->
-                                <div class="image-square" v-if="'iiif_file' in item">
+                                <div class="image-square" v-if="isImage(item) && !isPanorama(item)">
                                     <a v-if="item.iiif_file" :href="getYearImageViewerUrl(item)" target="_top">
                                         <div class="meta-data-overlay">
                                             <div class="meta-data-overlay-text">{{ item.title }}</div>
@@ -525,6 +525,7 @@ function watchMasonry(gallery, items, itemSelector) {
                                     </div>
                                     <div class="meta-data-below-text meta-data-below-text-hexagon">
                                         <div class="meta-center-type">Textured mesh</div>
+                                        <div class="meta-center-title">{{ item.title }}</div>
                                     </div>
                                 </a>
 
@@ -537,6 +538,7 @@ function watchMasonry(gallery, items, itemSelector) {
                                     </div>
                                     <div class="meta-data-below-text meta-data-below-text-circle">
                                         <div class="meta-center-type">Panorama</div>
+                                        <div class="meta-center-title">{{ item.title }}</div>
                                     </div>
                                 </a>
 
@@ -550,6 +552,7 @@ function watchMasonry(gallery, items, itemSelector) {
                                     </div>
                                     <div class="meta-data-below-text meta-data-below-text-hexagon">
                                         <div class="meta-center-type">Pointcloud</div>
+                                        <div class="meta-center-title">{{ item.title }}</div>
                                     </div>
                                 </a>
 
@@ -878,7 +881,7 @@ a:visited {
     height: 160px;
     position: relative;
     display: flex;
-    flex-direction: row;
+    flex-direction: column;
     flex-wrap: nowrap;
     align-items: center;
     justify-content: center;
@@ -898,8 +901,7 @@ a:visited {
 }
 
 .meta-data-below-text-circle {
-    border-radius: 50%;
-    transform: scale(0.95);
+    clip-path: circle(45%);
 }
 
 .meta-center-type {
