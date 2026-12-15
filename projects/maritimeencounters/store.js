@@ -1,13 +1,17 @@
 import { ref, shallowRef, computed } from "vue";
 import { defineStore } from "pinia";
 
+// Bounds of the map's time slider, in years (negative is BC).
+export const RANGE_MIN = -2450;
+export const RANGE_MAX = 50;
+
 export const maritimeencountersStore = defineStore("resources", () => {
   const categories = ref(["all"]);
   const tags = ref(["all"]);
   const dataSetValue = ref(["all"]);
   const necropoli = ref(["all"]);
   const dataType = ref(["all"]);
-  const selectedRange = ref([-2450, 50]);
+  const selectedRange = ref([RANGE_MIN, RANGE_MAX]);
   const showUnknownRange = ref(true);
   const tagsLayerVisible = ref(false);
   const dataParams = ref({});

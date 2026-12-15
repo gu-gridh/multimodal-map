@@ -34,6 +34,15 @@
     </div>
   </div>
 
+  <div class="tag-section margin-3">
+    <div class="slider-widget">
+      <div class="slider-section">
+        <RangeSlider v-model="selectedRange" :min="RANGE_MIN" :max="RANGE_MAX" :step="1" class="my-2"
+          :isSliderVisible="true" />
+      </div>
+    </div>
+  </div>
+
   <!-- Data Section -->
   <div class="data-widget">
     <div class="data-widget-section" v-if="!compareMode">
@@ -66,12 +75,13 @@
 <script setup>
 import { computed } from "vue";
 import CategoryButtonDropdown from "./CategoryButtonDropdown.vue";
+import RangeSlider from "./RangeSliderMaritime.vue";
 import { storeToRefs } from "pinia";
-import { maritimeencountersStore } from "./store";
+import { maritimeencountersStore, RANGE_MIN, RANGE_MAX } from "./store";
 import { typeColor } from "./useCompareMode";
 
 const store = maritimeencountersStore();
-const { dataType, compareMode, compareTypes, sites, siteTypes, visibleSiteCount } = storeToRefs(store);
+const { dataType, compareMode, compareTypes, sites, siteTypes, visibleSiteCount, selectedRange } = storeToRefs(store);
 
 // Site type text -> label, data types ("which resources the site has") first,
 // then the archaeological site types; each group by number of sites.
@@ -85,17 +95,22 @@ const siteTypeCategories = computed(() => {
 
 const pointsHidden = computed(() => sites.value.length - visibleSiteCount.value);
 
+const isRangeModified = computed(() =>
+  selectedRange.value[0] !== RANGE_MIN || selectedRange.value[1] !== RANGE_MAX
+);
+
 const isFilterModified = computed(() => {
   if (compareMode.value) {
-    return compareTypes.value.length > 0;
+    return compareTypes.value.length > 0 || isRangeModified.value;
   }
-  return dataType.value[0] !== "all";
+  return dataType.value[0] !== "all" || isRangeModified.value;
 });
 
 function clearAll() {
   dataType.value = ["all"];
   compareTypes.value = [];
   compareMode.value = false;
+  selectedRange.value = [RANGE_MIN, RANGE_MAX];
 }
 </script>
 

@@ -3,7 +3,7 @@ import { ref, onMounted, defineProps, toRaw, watch, nextTick, computed } from "v
 import L from "leaflet";
 import "leaflet.markercluster";
 import { mapStore } from "@/stores/store";
-import { maritimeencountersStore } from "./store";
+import { maritimeencountersStore, RANGE_MIN, RANGE_MAX } from "./store";
 import API_ENDPOINTS, { secureUrl } from "./apiConfig";
 import { storeToRefs } from "pinia";
 import markerIcon from "@/assets/marker-white.svg";
@@ -41,7 +41,7 @@ const { selectedFeature } = storeToRefs(mapStore());
 const store = maritimeencountersStore();
 const {
   startRectangleDraw, showHeatMap, doneFetching, compareMode, compareTypes,
-  dataType, sites, visibleSiteCount,
+  dataType, sites, visibleSiteCount, selectedRange,
 } = storeToRefs(store);
 const isLoading = ref(false);
 const showDownloadChoice = ref(false);
@@ -177,6 +177,7 @@ const loadSites = async () => {
           id: feature.id,
           name: feature.properties.name,
           types: feature.properties.site_types || [],
+          dates: feature.properties.dates || [],
           lat,
           lng,
         });
@@ -246,18 +247,30 @@ const showSites = (list) => {
 
 const hasTypes = (site, types) => types.every((t) => site.types.includes(t));
 
-// Redraws the map from the loaded sites and the current site type selection.
+// Sites in the slider's time range: at least one of the site's resources must lie
+// entirely inside it, as the old server-side search did. At the full range every
+// site is shown, including those without any dated resource.
+const sitesInRange = () => {
+  const [min, max] = selectedRange.value.map(Math.round);
+  if (min <= RANGE_MIN && max >= RANGE_MAX) return sites.value;
+  return sites.value.filter((site) =>
+    site.dates.some(([start, end]) => start >= min && end <= max)
+  );
+};
+
+// Redraws the map from the loaded sites and the current site type and time selection.
 const updateMap = () => {
   if (!map.value) return;
+  const inRange = sitesInRange();
 
   if (compareMode.value) {
     const types = compareTypes.value;
-    const list = types.length >= 2 ? sites.value.filter((site) => hasTypes(site, types)) : [];
+    const list = types.length >= 2 ? inRange.filter((site) => hasTypes(site, types)) : [];
     compare.render(list, types);
     visibleSiteCount.value = list.length;
   } else {
     const type = dataType.value[0];
-    const list = !type || type === "all" ? sites.value : sites.value.filter((site) => hasTypes(site, [type]));
+    const list = !type || type === "all" ? inRange : inRange.filter((site) => hasTypes(site, [type]));
     showSites(list);
     visibleSiteCount.value = list.length;
   }
@@ -333,6 +346,11 @@ const handleDownloadChoice = async (format) => {
   if (resource) {
     queryParams.type = resource;
   }
+  const [minYear, maxYear] = selectedRange.value.map(Math.round);
+  if (minYear > RANGE_MIN || maxYear < RANGE_MAX) {
+    queryParams.min_year = minYear;
+    queryParams.max_year = maxYear;
+  }
 
   let downloadUrl = `${baseUrl}?${new URLSearchParams(queryParams).toString()}`;
 
@@ -404,7 +422,7 @@ const handleDownloadChoice = async (format) => {
 
 // ---- Watchers ----
 
-watch([sites, dataType, compareMode, compareTypes], updateMap, { deep: true });
+watch([sites, dataType, compareMode, compareTypes, selectedRange], updateMap, { deep: true });
 
 watch(() => props.showConnections, (newVal) => {
   if (!newVal && polylineLayer.value) {
