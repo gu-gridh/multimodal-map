@@ -2,8 +2,8 @@
   <!-- Small "i" button; clicking it opens a short explanation (the slot). -->
   <span ref="root" class="info-tip">
     <button type="button" class="info-tip-button" :aria-expanded="open" aria-label="More information"
-      @click.stop="open = !open">i</button>
-    <span v-if="open" class="info-tip-panel" role="tooltip">
+      @click="open = !open">i</button>
+    <span v-if="open" class="info-tip-panel" :class="`align-${align}`" role="tooltip">
       <slot />
     </span>
   </span>
@@ -12,10 +12,18 @@
 <script setup>
 import { ref, onMounted, onBeforeUnmount } from "vue";
 
+defineProps({
+  // Which way the panel opens: "left" extends to the right of the button,
+  // "right" to its left (for buttons near the right edge of the controls,
+  // which clip anything sticking out).
+  align: { type: String, default: "left" },
+});
+
 const open = ref(false);
 const root = ref(null);
 
-// Close on a click anywhere else.
+// Close on a click anywhere else, including another info button, so only one
+// explanation is open at a time.
 const onDocumentClick = (event) => {
   if (open.value && root.value && !root.value.contains(event.target)) open.value = false;
 };
@@ -53,9 +61,8 @@ onBeforeUnmount(() => document.removeEventListener("click", onDocumentClick));
 .info-tip-panel {
   position: absolute;
   top: calc(100% + 6px);
-  left: -10px;
   z-index: 2100;
-  width: 280px;
+  width: 240px;
   padding: 10px 12px;
   background: white;
   color: #333;
@@ -66,6 +73,14 @@ onBeforeUnmount(() => document.removeEventListener("click", onDocumentClick));
   text-transform: none;
   border-radius: 8px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
+}
+
+.info-tip-panel.align-left {
+  left: -10px;
+}
+
+.info-tip-panel.align-right {
+  right: -10px;
 }
 
 .info-tip-panel :deep(p) {

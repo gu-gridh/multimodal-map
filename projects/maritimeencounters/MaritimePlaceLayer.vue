@@ -278,6 +278,8 @@ const sitesInRange = () => {
 
 // Where the map opens, and goes back to when no filter is set.
 const INITIAL_VIEW = { center: [58.0, 12.0], zoom: 9 };
+// Shown when nothing matches the filter: Sweden and the rest of Europe.
+const NO_MATCH_BOUNDS = L.latLngBounds([36.0, -10.0], [69.0, 31.0]);
 
 // Whether any filter is set: a ticked type or a narrowed time range.
 const isFiltered = () => {
@@ -315,8 +317,9 @@ const fitToShownSites = () => {
       toRaw(map.value).setView(INITIAL_VIEW.center, INITIAL_VIEW.zoom);
       return;
     }
-    if (shownSites.length === 0) return;
-    const bounds = L.latLngBounds(shownSites.map((site) => [site.lat, site.lng]));
+    const bounds = shownSites.length === 0
+      ? NO_MATCH_BOUNDS
+      : L.latLngBounds(shownSites.map((site) => [site.lat, site.lng]));
     toRaw(map.value).fitBounds(bounds, {
       paddingTopLeft: [leftPanelPadding() + 40, 60],
       paddingBottomRight: [60, 60],

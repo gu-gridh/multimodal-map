@@ -32,7 +32,7 @@
     -->
     <div v-if="tickedCount >= 2" class="tag-section">
       <div class="section-title">Match
-        <InfoTip>
+        <InfoTip align="right">
           <p>How the ticked items are combined:</p>
           <p><b>Any</b>: sites with at least one of them,
             e.g. {{ matchExample.any }}.</p>
