@@ -27,6 +27,7 @@
         :class="{ selected: modelValue.includes(key) }"
         @click="handleToggle(key)">
         <span class="multiselect-tick">{{ modelValue.includes(key) ? "✓" : "" }}</span>
+        <span v-if="itemColor" class="multiselect-dot" :style="{ background: itemColor(key) }"></span>
         <span>{{ label }}</span>
       </li>
     </ul>
@@ -51,7 +52,9 @@ const props = defineProps({
   categories: Object,
   limit: Number,
   styleType: String,
-  type: String
+  type: String,
+  // Optional: key -> colour, shown as a dot before each item (multiselect).
+  itemColor: Function
 });
 
 const emit = defineEmits(["update:modelValue", "click"]);
@@ -175,6 +178,13 @@ function handleToggle(key) {
 
 .multiselect-item.selected {
   font-weight: 600;
+}
+
+.multiselect-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
 }
 
 .multiselect-tick {

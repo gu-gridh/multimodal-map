@@ -6,7 +6,7 @@
       <div class="section-title">Resources</div>
       <div class="broad-controls" style="width:150px">
         <CategoryButtonDropdown v-model="dataType"
-          :categories="resourceCategories"
+          :categories="resourceCategories" :itemColor="typeColor"
           styleType="multiselect" class="my-2" type="site" style="width:100%" />
       </div>
     </div>
@@ -17,7 +17,7 @@
       <div class="section-title">Site Type</div>
       <div class="broad-controls" style="width:150px">
         <CategoryButtonDropdown v-model="siteTypeFilter"
-          :categories="allSiteTypeCategories"
+          :categories="allSiteTypeCategories" :itemColor="typeColor"
           styleType="multiselect" class="my-2" type="site" style="width:100%" />
       </div>
     </div>
@@ -69,6 +69,7 @@
 import { computed } from "vue";
 import CategoryButtonDropdown from "./CategoryButtonDropdown.vue";
 import RangeSlider from "./RangeSliderMaritime.vue";
+import { typeColor } from "./markerIcons";
 import { storeToRefs } from "pinia";
 import { maritimeencountersStore, RANGE_MIN, RANGE_MAX } from "./store";
 

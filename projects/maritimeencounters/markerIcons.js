@@ -1,15 +1,20 @@
 import L from "leaflet";
 import { maritimeencountersStore } from "./store";
 
-// Distinct colours, handed out in the order the site types are listed so the
-// same type keeps its colour in the markers, the legend and the site card.
+// Distinct colours, so the same type keeps its colour in the markers, the
+// legend, the dropdown and the site card.
 const PALETTE = [
   "#e6194b", "#4363d8", "#3cb44b", "#f58231", "#911eb4", "#42d4f4",
   "#f032e6", "#9a6324", "#469990", "#800000", "#000075", "#808000",
 ];
 
+// Resources (data types) take the first colours, so no two of them share one
+// (there are fewer of them than colours); the other site types come after and
+// may repeat colours. Each group keeps the API's order (most sites first).
 export function typeColor(text) {
-  const index = maritimeencountersStore().siteTypes.findIndex((t) => t.text === text);
+  const types = maritimeencountersStore().siteTypes;
+  const ordered = [...types.filter((t) => t.is_data_type), ...types.filter((t) => !t.is_data_type)];
+  const index = ordered.findIndex((t) => t.text === text);
   return index === -1 ? "#666" : PALETTE[index % PALETTE.length];
 }
 
