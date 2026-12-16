@@ -14,7 +14,7 @@ import "leaflet.markercluster/dist/MarkerCluster.Default.css";
 import "leaflet-draw";
 import "leaflet-draw/dist/leaflet.draw.css";
 import "leaflet.heat";
-import { useCompareMode, typeColor } from "./useCompareMode";
+import { typeColor, pieIcon } from "./markerIcons";
 import alandData from './polygons/aland_simplified.json';
 import belgiumData from './polygons/belgium_simplified.json';
 import czechData from './polygons/czech_simplified.json';
@@ -41,7 +41,7 @@ const markersById = new Map();
 const { selectedFeature } = storeToRefs(mapStore());
 const store = maritimeencountersStore();
 const {
-  startRectangleDraw, showHeatMap, doneFetching, compareMode, compareTypes,
+  startRectangleDraw, showHeatMap, doneFetching,
   dataType, siteTypeFilter, matchMode, sites, visibleSiteCount, selectedRange,
 } = storeToRefs(store);
 const isLoading = ref(false);
@@ -101,10 +101,6 @@ const waitForAuthToken = () => {
     checkToken();
   });
 };
-
-// ---- Compare mode (delegated to composable) ----
-
-const compare = useCompareMode(map, markerClusterGroup, heatmapLayer, hoverPopup);
 
 // ---- Country polygon overlay ----
 
@@ -196,7 +192,19 @@ const defaultIcon = L.icon({ iconUrl: markerIcon, iconSize: [30, 45] });
 // The clicked site, until another is clicked or its card is closed.
 const selectedIcon = L.icon({ iconUrl: selectedMarkerIcon, iconSize: [30, 45] });
 
-const iconFor = (siteId) => (siteId === selectedFeature.value ? selectedIcon : defaultIcon);
+// Types ticked in the filter (resources and site types); markers are coloured by these.
+const activeTypes = computed(() =>
+  [...new Set([...dataType.value, ...siteTypeFilter.value])].filter((t) => t !== "all")
+);
+
+// White marker when nothing is ticked (red once clicked); otherwise a pie in
+// the colours of the ticked types this site has.
+const iconFor = (site) => {
+  const selected = site.id === selectedFeature.value;
+  const types = activeTypes.value.filter((t) => site.types.includes(t));
+  if (types.length === 0) return selected ? selectedIcon : defaultIcon;
+  return pieIcon(types, selected);
+};
 
 // Markers are built on first use and reused when the filter changes.
 const markerFor = (site) => {
@@ -204,7 +212,8 @@ const markerFor = (site) => {
   if (marker) return marker;
 
   const latLng = L.latLng(site.lat, site.lng);
-  marker = L.marker(latLng, { icon: iconFor(site.id) });
+  marker = L.marker(latLng, { icon: iconFor(site) });
+  marker.site = site;
 
   marker.on("click", () => {
     selectedFeature.value = site.id;
@@ -239,7 +248,13 @@ const showSites = (list) => {
   const cluster = toRaw(markerClusterGroup.value);
   if (!cluster) return;
   cluster.clearLayers();
-  cluster.addLayers(list.map(markerFor));
+  // Markers are reused, so bring each one's colours up to date with the filter.
+  cluster.addLayers(list.map((site) => {
+    const marker = markerFor(site);
+    const icon = iconFor(site);
+    if (marker.options.icon !== icon) marker.setIcon(icon);
+    return marker;
+  }));
 
   heatmapPoints.value = list.map((site) => [site.lat, site.lng, 1.5]);
   if (heatmapLayer.value && heatmapLayer.value._map) {
@@ -302,23 +317,14 @@ const updateMap = () => {
   if (!map.value) return;
   const inRange = sitesInRange();
 
-  if (compareMode.value) {
-    const types = compareTypes.value;
-    const list = types.length >= 2 ? inRange.filter((site) => hasTypes(site, types)) : [];
-    compare.render(list, types);
-    visibleSiteCount.value = list.length;
-    shownSites = list;
-  } else {
-    // Ticked resources and site types together; Match decides whether a site
-    // needs any of them or all of them.
-    // A type ticked in both dropdowns counts once.
-    const types = [...new Set([...dataType.value, ...siteTypeFilter.value])].filter((t) => t !== "all");
-    const matches = matchMode.value === "all" ? hasTypes : hasAnyType;
-    const list = types.length === 0 ? inRange : inRange.filter((site) => matches(site, types));
-    showSites(list);
-    visibleSiteCount.value = list.length;
-    shownSites = list;
-  }
+  // Ticked resources and site types together (a type ticked in both counts
+  // once); Match decides whether a site needs any of them or all of them.
+  const types = activeTypes.value;
+  const matches = matchMode.value === "all" ? hasTypes : hasAnyType;
+  const list = types.length === 0 ? inRange : inRange.filter((site) => matches(site, types));
+  showSites(list);
+  visibleSiteCount.value = list.length;
+  shownSites = list;
 };
 
 // ---- Download helpers ----
@@ -388,7 +394,7 @@ const handleDownloadChoice = async (format) => {
     in_bbox: bboxString,
   };
   // The download endpoint takes one resource type; with several ticked, download them all.
-  const resource = !compareMode.value && dataType.value.length === 1 && SITE_TYPE_RESOURCES[dataType.value[0]];
+  const resource = dataType.value.length === 1 && SITE_TYPE_RESOURCES[dataType.value[0]];
   if (resource) {
     queryParams.type = resource;
   }
@@ -468,25 +474,25 @@ const handleDownloadChoice = async (format) => {
 
 // ---- Watchers ----
 
-watch([sites, dataType, siteTypeFilter, matchMode, compareMode, compareTypes, selectedRange], updateMap, { deep: true });
+watch([sites, dataType, siteTypeFilter, matchMode, selectedRange], updateMap, { deep: true });
 
-// Colour the selected site's marker and put it in front of its neighbours;
+// Highlight the selected site's marker and put it in front of its neighbours;
 // the previous one goes back to normal.
 watch(selectedFeature, (id, previousId) => {
   const previous = markersById.get(previousId);
   if (previous) {
-    previous.setIcon(defaultIcon);
+    previous.setIcon(iconFor(previous.site));
     previous.setZIndexOffset(0);
   }
   const current = markersById.get(id);
   if (current) {
-    current.setIcon(selectedIcon);
+    current.setIcon(iconFor(current.site));
     current.setZIndexOffset(1000);
   }
 });
 
 // When the filter changes (not when the sites first load), go to the results.
-watch([dataType, siteTypeFilter, matchMode, compareMode, compareTypes, selectedRange], fitToShownSites, { deep: true });
+watch([dataType, siteTypeFilter, matchMode, selectedRange], fitToShownSites, { deep: true });
 
 watch(() => props.showConnections, (newVal) => {
   if (!newVal && polylineLayer.value) {
@@ -537,9 +543,6 @@ watch(
     }
   }
 );
-
-// Compare mode watchers are handled by the composable
-compare.setupWatchers();
 
 // ---- Mount ----
 
@@ -640,9 +643,6 @@ onMounted(async () => {
 
     heatmapLayer.value = L.heatLayer(heatmapPoints.value, { radius: 25 });
 
-    // Initialize compare mode layers via composable
-    compare.initLayers();
-
     toRaw(map.value)?.addLayer(toRaw(markerClusterGroup.value));
 
     loadSites()
@@ -669,16 +669,12 @@ onMounted(async () => {
     <img src="@/assets/interface/bars-rotate-fade.svg" alt="Loading..." />
   </div>
 
-  <!-- Compare Mode Legend -->
-  <div v-if="compareMode && compareTypes.length > 0" class="compare-legend">
-    <div class="compare-legend-title">Site Types</div>
-    <div v-for="type in compareTypes" :key="type" class="compare-legend-item">
-      <span class="compare-legend-dot" :style="{ background: typeColor(type) }"></span>
-      <span class="compare-legend-label">{{ type }}</span>
-    </div>
-    <div v-if="isLoading" class="compare-legend-count">Loading...</div>
-    <div v-else-if="compareTypes.length >= 2" class="compare-legend-count">
-      {{ visibleSiteCount }} site{{ visibleSiteCount !== 1 ? 's' : '' }} found
+  <!-- Marker colours for the ticked resources (normal mode) -->
+  <div v-if="activeTypes.length > 0" class="map-legend">
+    <div class="map-legend-title">Resources</div>
+    <div v-for="type in activeTypes" :key="type" class="map-legend-item">
+      <span class="map-legend-dot" :style="{ background: typeColor(type) }"></span>
+      <span class="map-legend-label">{{ type }}</span>
     </div>
   </div>
 
@@ -768,22 +764,13 @@ onMounted(async () => {
   background: var(--theme-4);
 }
 
-/* Compare Mode Styles */
-:deep(.compare-marker-icon) {
+/* Pie markers: the SVG is the whole marker */
+:deep(.pie-marker-icon) {
   background: none !important;
   border: none !important;
 }
 
-:deep(.compare-cluster) {
-  background-color: rgba(231, 76, 60, 0.5) !important;
-}
-
-:deep(.compare-cluster div) {
-  background-color: rgba(231, 76, 60, 0.7) !important;
-  color: white !important;
-}
-
-.compare-legend {
+.map-legend {
   position: absolute;
   bottom: 80px;
   right: 20px;
@@ -796,42 +783,29 @@ onMounted(async () => {
   min-width: 140px;
 }
 
-.compare-legend-title {
+.map-legend-title {
   font-weight: 600;
   font-size: 13px;
   margin-bottom: 8px;
   color: #333;
 }
 
-.compare-legend-item {
+.map-legend-item {
   display: flex;
   align-items: center;
   gap: 8px;
   margin: 4px 0;
 }
 
-.compare-legend-dot {
+.map-legend-dot {
   width: 12px;
   height: 12px;
   border-radius: 50%;
   flex-shrink: 0;
 }
 
-.compare-legend-label {
+.map-legend-label {
   font-size: 12px;
   color: #555;
-}
-
-.compare-legend-divider {
-  height: 1px;
-  background: #ddd;
-  margin: 8px 0;
-}
-
-.compare-legend-count {
-  font-size: 11px;
-  color: #888;
-  margin-top: 6px;
-  text-align: center;
 }
 </style>

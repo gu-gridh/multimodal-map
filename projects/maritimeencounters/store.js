@@ -1,4 +1,4 @@
-import { ref, shallowRef, computed } from "vue";
+import { ref, shallowRef } from "vue";
 import { defineStore } from "pinia";
 
 // Bounds of the map's time slider, in years (negative is BC).
@@ -33,12 +33,6 @@ export const maritimeencountersStore = defineStore("resources", () => {
   const siteTypes = ref([]); // [{ id, text, count, is_data_type }]
   const visibleSiteCount = ref(0);
 
-  // Compare mode state
-  const compareMode = ref(false);
-  const compareTypes = ref([]);
-
-  // Computed: whether compare has enough types selected
-  const canCompare = computed(() => compareTypes.value.length >= 2);
 
   return { 
     categories, 
@@ -61,11 +55,8 @@ export const maritimeencountersStore = defineStore("resources", () => {
     startRectangleDraw, 
     showHeatMap, 
     doneFetching,
-    compareMode,
-    compareTypes,
     sites,
     siteTypes,
     visibleSiteCount,
-    canCompare,
   };
 });

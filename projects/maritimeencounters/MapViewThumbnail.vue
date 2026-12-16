@@ -4,7 +4,7 @@ import { storeToRefs } from "pinia";
 import { mapStore } from "@/stores/store";
 import API_ENDPOINTS from "./apiConfig";
 import { maritimeencountersStore } from "./store";
-import { typeColor } from "./useCompareMode";
+import { typeColor } from "./markerIcons";
 
 const { selectedFeature } = storeToRefs(mapStore());
 const { sites } = storeToRefs(maritimeencountersStore());

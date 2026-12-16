@@ -4,18 +4,22 @@ import "leaflet.markercluster";
 import { storeToRefs } from "pinia";
 import { maritimeencountersStore } from "./store";
 import { mapStore } from "@/stores/store";
+import { typeColor, pieIcon } from "./markerIcons";
 
-// Distinct colours, handed out in the order the site types are listed so the
-// same type keeps its colour in the checklist, the markers and the legend.
-const PALETTE = [
-  "#e6194b", "#4363d8", "#3cb44b", "#f58231", "#911eb4", "#42d4f4",
-  "#f032e6", "#9a6324", "#469990", "#800000", "#000075", "#808000",
-];
-
-export function typeColor(text) {
-  const index = maritimeencountersStore().siteTypes.findIndex((t) => t.text === text);
-  return index === -1 ? "#666" : PALETTE[index % PALETTE.length];
-}
+// NOT USED AT THE MOMENT. Compare mode drew the sites that have *all* of the
+// chosen site types as pie markers on a cluster layer of its own. The map now
+// does the same with Match = All, so the mode was taken out of the interface;
+// this is kept in case it comes back.
+//
+// To use it again:
+// - store.js: add `compareMode = ref(false)` and `compareTypes = ref([])` and
+//   return them;
+// - MaritimePlaceLayer.vue: `const compare = useCompareMode(map,
+//   markerClusterGroup, heatmapLayer, hoverPopup)`, call `compare.initLayers()`
+//   when the map is created and `compare.setupWatchers()` once, and draw with
+//   `compare.render(sites, types)` while compare mode is on;
+// - MapViewControls.vue: a toggle for compareMode and a checklist for
+//   compareTypes (see git history before this change).
 
 export function useCompareMode(mapRef, markerClusterRef, heatmapRef, hoverPopupRef) {
   const store = maritimeencountersStore();
@@ -51,47 +55,6 @@ export function useCompareMode(mapRef, markerClusterRef, heatmapRef, hoverPopupR
     if (compareCluster.value) toRaw(compareCluster.value).clearLayers();
   }
 
-  // ---- SVG pie-chart icon for individual sites ----
-
-  function polarToCartesian(cx, cy, r, angleDeg) {
-    const rad = ((angleDeg - 90) * Math.PI) / 180;
-    return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
-  }
-
-  function describeArc(cx, cy, r, startAngle, endAngle) {
-    const s = polarToCartesian(cx, cy, r, endAngle);
-    const e = polarToCartesian(cx, cy, r, startAngle);
-    const large = endAngle - startAngle <= 180 ? "0" : "1";
-    return `M ${cx} ${cy} L ${s.x} ${s.y} A ${r} ${r} 0 ${large} 0 ${e.x} ${e.y} Z`;
-  }
-
-  function createIcon(types) {
-    const n = types.length;
-    const size = 32 + n * 4;
-    const half = size / 2;
-
-    const segments = types
-      .map((t, i) => {
-        const a0 = (360 / n) * i;
-        const a1 = (360 / n) * (i + 1);
-        return `<path d="${describeArc(half, half, half - 2, a0, a1)}" fill="${typeColor(t)}" stroke="white" stroke-width="1"/>`;
-      })
-      .join("");
-
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
-      ${segments}
-      <circle cx="${half}" cy="${half}" r="${half / 2}" fill="white" stroke="#333" stroke-width="1"/>
-      <text x="${half}" y="${half + 4}" text-anchor="middle" font-size="11" font-weight="bold" fill="#333">${n}</text>
-    </svg>`;
-
-    return L.divIcon({
-      html: svg,
-      className: "compare-marker-icon",
-      iconSize: [size, size],
-      iconAnchor: [half, half],
-    });
-  }
-
   // ---- Popup ----
 
   function popupContent(site) {
@@ -108,7 +71,7 @@ export function useCompareMode(mapRef, markerClusterRef, heatmapRef, hoverPopupR
     if (!mapRef.value || !compareCluster.value) return;
     clearLayers();
 
-    const icon = createIcon(types);
+    const icon = pieIcon(types);
     const markers = sites.map((site) => {
       const marker = L.marker([site.lat, site.lng], { icon });
 

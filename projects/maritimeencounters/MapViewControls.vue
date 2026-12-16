@@ -1,15 +1,7 @@
 <template>
-  <!-- Compare Mode Toggle -->
-  <div class="compare-toggle-section">
-    <label class="compare-toggle-label">
-      <input type="checkbox" v-model="compareMode" class="compare-toggle-checkbox" />
-      <span class="compare-toggle-text">Compare Site Types</span>
-    </label>
-  </div>
-
-  <!-- Normal mode: resources and site types, each multi-select; Match decides
-       whether a site needs any or all of the ticked items. -->
-  <div v-if="!compareMode" class="control-organisation filter-row">
+  <!-- Resources and site types, each multi-select; Match decides whether a site
+       needs any or all of the ticked items. -->
+  <div class="control-organisation filter-row">
     <div class="tag-section">
       <div class="section-title">Resources</div>
       <div class="broad-controls" style="width:150px">
@@ -41,21 +33,6 @@
     </div>
   </div>
 
-  <!-- Compare mode: multi-select checkboxes -->
-  <div v-else class="compare-section">
-    <div class="section-title">Select 2+ Site Types to Compare</div>
-    <div class="compare-checklist">
-      <label v-for="(label, key) in siteTypeCategories" :key="key" class="compare-check-item">
-        <input type="checkbox" :value="key" v-model="compareTypes" class="compare-checkbox" />
-        <span class="compare-color-dot" :style="{ background: typeColor(key) }"></span>
-        <span class="compare-check-label">{{ label }}</span>
-      </label>
-    </div>
-    <div v-if="compareTypes.length < 2" class="compare-info compare-info-hint">
-      Select at least 2 site types to find sites that have all of them
-    </div>
-  </div>
-
   <div class="tag-section margin-3">
     <div class="slider-widget">
       <div class="slider-section">
@@ -67,7 +44,7 @@
 
   <!-- Data Section -->
   <div class="data-widget">
-    <div class="data-widget-section" v-if="!compareMode">
+    <div class="data-widget-section">
       <div class="data-widget-item">
         <h3>Sites Shown:</h3>
         <p>{{ visibleSiteCount }}</p>
@@ -76,12 +53,6 @@
       <div class="data-widget-item">
         <h3>Points Hidden:</h3>
         <p>{{ pointsHidden }}</p>
-      </div>
-    </div>
-    <div class="data-widget-section" v-else>
-      <div class="data-widget-item">
-        <h3>Common Sites:</h3>
-        <p>{{ visibleSiteCount }}</p>
       </div>
     </div>
   </div>
@@ -100,11 +71,10 @@ import CategoryButtonDropdown from "./CategoryButtonDropdown.vue";
 import RangeSlider from "./RangeSliderMaritime.vue";
 import { storeToRefs } from "pinia";
 import { maritimeencountersStore, RANGE_MIN, RANGE_MAX } from "./store";
-import { typeColor } from "./useCompareMode";
 
 const store = maritimeencountersStore();
 const {
-  dataType, siteTypeFilter, matchMode, compareMode, compareTypes,
+  dataType, siteTypeFilter, matchMode,
   sites, siteTypes, visibleSiteCount, selectedRange,
 } = storeToRefs(store);
 
@@ -122,38 +92,18 @@ const resourceCategories = categoriesOf((t) => t.is_data_type);
 const ticked = (list) => list.filter((t) => t !== "all").length;
 const tickedCount = computed(() => ticked(dataType.value) + ticked(siteTypeFilter.value));
 
-// Site type text -> label, data types ("which resources the site has") first,
-// then the archaeological site types; each group by number of sites.
-// Compare mode: only types some site has, as comparing empty types finds nothing.
-const siteTypeCategories = computed(() => {
-  const ordered = [
-    ...siteTypes.value.filter((t) => t.is_data_type),
-    ...siteTypes.value.filter((t) => !t.is_data_type),
-  ];
-  return Object.fromEntries(
-    ordered.filter((t) => t.count > 0).map((t) => [t.text, `${t.text} (${t.count})`])
-  );
-});
-
 const pointsHidden = computed(() => sites.value.length - visibleSiteCount.value);
 
 const isRangeModified = computed(() =>
   selectedRange.value[0] !== RANGE_MIN || selectedRange.value[1] !== RANGE_MAX
 );
 
-const isFilterModified = computed(() => {
-  if (compareMode.value) {
-    return compareTypes.value.length > 0 || isRangeModified.value;
-  }
-  return tickedCount.value > 0 || isRangeModified.value;
-});
+const isFilterModified = computed(() => tickedCount.value > 0 || isRangeModified.value);
 
 function clearAll() {
   dataType.value = ["all"];
   siteTypeFilter.value = ["all"];
   matchMode.value = "any";
-  compareTypes.value = [];
-  compareMode.value = false;
   selectedRange.value = [RANGE_MIN, RANGE_MAX];
 }
 </script>
@@ -382,120 +332,4 @@ function clearAll() {
   --slider-handle-shadow: 0.5px 0.5px 2px 1px var(--theme-4);
 }
 
-/* Compare Mode Styles */
-.compare-toggle-section {
-  width: 98%;
-  margin-top: 8px;
-  margin-bottom: 2px;
-}
-
-.compare-toggle-label {
-  display: flex;
-  align-items: center;
-  cursor: pointer;
-  font-size: 0.9em;
-  user-select: none;
-}
-
-.compare-toggle-checkbox {
-  appearance: none;
-  width: 36px;
-  height: 20px;
-  background: #ccc;
-  border-radius: 10px;
-  position: relative;
-  cursor: pointer;
-  transition: background 0.3s;
-  flex-shrink: 0;
-  margin-right: 8px;
-}
-
-.compare-toggle-checkbox:checked {
-  background: var(--theme-3);
-}
-
-.compare-toggle-checkbox::after {
-  content: '';
-  position: absolute;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: white;
-  top: 2px;
-  left: 2px;
-  transition: transform 0.3s;
-}
-
-.compare-toggle-checkbox:checked::after {
-  transform: translateX(16px);
-}
-
-.compare-toggle-text {
-  font-weight: 500;
-  color: var(--theme-3);
-}
-
-.compare-section {
-  width: 98%;
-  margin-top: 6px;
-}
-
-.compare-checklist {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: 6px;
-  max-height: 220px;
-  overflow-y: auto;
-}
-
-.compare-check-item {
-  display: flex;
-  align-items: center;
-  cursor: pointer;
-  padding: 4px 8px;
-  border-radius: 6px;
-  transition: background 0.2s;
-  font-size: 0.85em;
-}
-
-.compare-check-item:hover {
-  background: rgba(0, 0, 0, 0.05);
-}
-
-.compare-checkbox {
-  accent-color: var(--theme-3);
-  margin-right: 6px;
-  width: 16px;
-  height: 16px;
-  flex-shrink: 0;
-}
-
-.compare-color-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  margin-right: 6px;
-  display: inline-block;
-  border: 1px solid rgba(0,0,0,0.15);
-}
-
-.compare-check-label {
-  user-select: none;
-}
-
-.compare-info {
-  margin-top: 8px;
-  font-size: 0.85em;
-  color: var(--theme-3);
-  padding: 6px 10px;
-  background: rgba(106, 167, 197, 0.1);
-  border-radius: 6px;
-}
-
-.compare-info-hint {
-  color: #888;
-  background: rgba(0, 0, 0, 0.04);
-}
 </style>
