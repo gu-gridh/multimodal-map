@@ -3,7 +3,15 @@
        needs any or all of the ticked items. -->
   <div class="control-organisation filter-row">
     <div class="tag-section">
-      <div class="section-title">Resources</div>
+      <div class="section-title">Resources
+        <InfoTip>
+          <p>Shows the sites that have the kinds of data you tick, e.g. Boat or Metal Analysis.
+            The number after each name is how many sites have it.</p>
+          <p>Ticked sites are drawn as rings in the colours of their ticked resources,
+            with the number of those resources in the middle.</p>
+          <p>Tick nothing (All) to show every site. The time slider below narrows the result further.</p>
+        </InfoTip>
+      </div>
       <div class="broad-controls" style="width:150px">
         <CategoryButtonDropdown v-model="dataType"
           :categories="resourceCategories" :itemColor="typeColor"
@@ -23,7 +31,16 @@
     </div>
     -->
     <div v-if="tickedCount >= 2" class="tag-section">
-      <div class="section-title">Match</div>
+      <div class="section-title">Match
+        <InfoTip>
+          <p>How the ticked items are combined:</p>
+          <p><b>Any</b>: sites with at least one of them,
+            e.g. {{ matchExample.any }}.</p>
+          <p><b>All</b>: only sites with every one of them,
+            e.g. {{ matchExample.all }}.</p>
+          <p>All usually shows fewer sites.</p>
+        </InfoTip>
+      </div>
       <div class="match-toggle my-2">
         <button type="button" :class="{ active: matchMode === 'any' }" title="Sites with at least one of the ticked items"
           @click="matchMode = 'any'">Any</button>
@@ -70,6 +87,7 @@ import { computed } from "vue";
 import CategoryButtonDropdown from "./CategoryButtonDropdown.vue";
 import RangeSlider from "./RangeSliderMaritime.vue";
 import { typeColor } from "./markerIcons";
+import InfoTip from "./InfoTip.vue";
 import { storeToRefs } from "pinia";
 import { maritimeencountersStore, RANGE_MIN, RANGE_MAX } from "./store";
 
@@ -92,6 +110,17 @@ const resourceCategories = categoriesOf((t) => t.is_data_type);
 
 const ticked = (list) => list.filter((t) => t !== "all").length;
 const tickedCount = computed(() => ticked(dataType.value) + ticked(siteTypeFilter.value));
+
+// The Match explanation, worded with what is ticked now.
+const matchExample = computed(() => {
+  const names = [...new Set([...dataType.value, ...siteTypeFilter.value])].filter((t) => t !== "all");
+  const list = (word) =>
+    names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} ${word} ${names[names.length - 1]}`;
+  return {
+    any: `${list("or")}`,
+    all: names.length === 2 ? `both ${names[0]} and ${names[1]}` : `${list("and")}`,
+  };
+});
 
 const pointsHidden = computed(() => sites.value.length - visibleSiteCount.value);
 
