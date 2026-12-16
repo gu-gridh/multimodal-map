@@ -7,6 +7,7 @@ import { maritimeencountersStore, RANGE_MIN, RANGE_MAX } from "./store";
 import API_ENDPOINTS, { secureUrl } from "./apiConfig";
 import { storeToRefs } from "pinia";
 import markerIcon from "@/assets/marker-white.svg";
+import selectedMarkerIcon from "@/assets/marker-red.svg";
 import "leaflet/dist/leaflet.css";
 import "leaflet.markercluster/dist/MarkerCluster.css";
 import "leaflet.markercluster/dist/MarkerCluster.Default.css";
@@ -191,18 +192,19 @@ const loadSites = async () => {
   }
 };
 
+const defaultIcon = L.icon({ iconUrl: markerIcon, iconSize: [30, 45] });
+// The clicked site, until another is clicked or its card is closed.
+const selectedIcon = L.icon({ iconUrl: selectedMarkerIcon, iconSize: [30, 45] });
+
+const iconFor = (siteId) => (siteId === selectedFeature.value ? selectedIcon : defaultIcon);
+
 // Markers are built on first use and reused when the filter changes.
 const markerFor = (site) => {
   let marker = markersById.get(site.id);
   if (marker) return marker;
 
   const latLng = L.latLng(site.lat, site.lng);
-  marker = L.marker(latLng, {
-    icon: L.icon({
-      iconUrl: markerIcon,
-      iconSize: [30, 45],
-    }),
-  });
+  marker = L.marker(latLng, { icon: iconFor(site.id) });
 
   marker.on("click", () => {
     selectedFeature.value = site.id;
@@ -467,6 +469,21 @@ const handleDownloadChoice = async (format) => {
 // ---- Watchers ----
 
 watch([sites, dataType, siteTypeFilter, matchMode, compareMode, compareTypes, selectedRange], updateMap, { deep: true });
+
+// Colour the selected site's marker and put it in front of its neighbours;
+// the previous one goes back to normal.
+watch(selectedFeature, (id, previousId) => {
+  const previous = markersById.get(previousId);
+  if (previous) {
+    previous.setIcon(defaultIcon);
+    previous.setZIndexOffset(0);
+  }
+  const current = markersById.get(id);
+  if (current) {
+    current.setIcon(selectedIcon);
+    current.setZIndexOffset(1000);
+  }
+});
 
 // When the filter changes (not when the sites first load), go to the results.
 watch([dataType, siteTypeFilter, matchMode, compareMode, compareTypes, selectedRange], fitToShownSites, { deep: true });
