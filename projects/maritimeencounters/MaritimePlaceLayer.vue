@@ -276,6 +276,15 @@ const sitesInRange = () => {
   );
 };
 
+// Where the map opens, and goes back to when no filter is set.
+const INITIAL_VIEW = { center: [58.0, 12.0], zoom: 9 };
+
+// Whether any filter is set: a ticked type or a narrowed time range.
+const isFiltered = () => {
+  const [min, max] = selectedRange.value.map(Math.round);
+  return activeTypes.value.length > 0 || min > RANGE_MIN || max < RANGE_MAX;
+};
+
 // Sites currently drawn, for zooming to them.
 let shownSites = [];
 
@@ -300,7 +309,13 @@ let fitTimer = null;
 const fitToShownSites = () => {
   clearTimeout(fitTimer);
   fitTimer = setTimeout(() => {
-    if (!map.value || shownSites.length === 0) return;
+    if (!map.value) return;
+    // Back to "all" (or Reset): return to the view the map opens with.
+    if (!isFiltered()) {
+      toRaw(map.value).setView(INITIAL_VIEW.center, INITIAL_VIEW.zoom);
+      return;
+    }
+    if (shownSites.length === 0) return;
     const bounds = L.latLngBounds(shownSites.map((site) => [site.lat, site.lng]));
     toRaw(map.value).fitBounds(bounds, {
       paddingTopLeft: [leftPanelPadding() + 40, 60],
@@ -554,7 +569,7 @@ onMounted(async () => {
       zoomAnimation: true,
       fadeAnimation: true,
       markerZoomAnimation: true,
-    }).setView([58.0, 12.0], 9);
+    }).setView(INITIAL_VIEW.center, INITIAL_VIEW.zoom);
 
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,

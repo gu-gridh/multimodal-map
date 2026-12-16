@@ -101,6 +101,7 @@ function handleToggle(key) {
     return;
   }
   
+  const multiselect = props.styleType === 'multiselect';
   let newValue = props.modelValue.filter((k) => k !== 'all');
   if (newValue.includes(key)) {
     newValue.splice(newValue.indexOf(key), 1);
@@ -109,7 +110,9 @@ function handleToggle(key) {
   } else {
     newValue.push(key);
   }
-  if (newValue.length === 0) newValue = ['all'];
+  // Nothing ticked, or everything ticked, is "all" again.
+  const everything = multiselect && Object.keys(props.categories).every((k) => newValue.includes(k));
+  if (newValue.length === 0 || everything) newValue = ['all'];
   
   emit("update:modelValue", newValue);
   emit('click', key); 
