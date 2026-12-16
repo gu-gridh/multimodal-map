@@ -41,7 +41,7 @@ const { selectedFeature } = storeToRefs(mapStore());
 const store = maritimeencountersStore();
 const {
   startRectangleDraw, showHeatMap, doneFetching, compareMode, compareTypes,
-  dataType, sites, visibleSiteCount, selectedRange,
+  dataType, siteTypeFilter, matchMode, sites, visibleSiteCount, selectedRange,
 } = storeToRefs(store);
 const isLoading = ref(false);
 const showDownloadChoice = ref(false);
@@ -246,6 +246,7 @@ const showSites = (list) => {
 };
 
 const hasTypes = (site, types) => types.every((t) => site.types.includes(t));
+const hasAnyType = (site, types) => types.some((t) => site.types.includes(t));
 
 // Sites in the slider's time range: at least one of the site's resources must lie
 // entirely inside it, as the old server-side search did. At the full range every
@@ -258,6 +259,42 @@ const sitesInRange = () => {
   );
 };
 
+// Sites currently drawn, for zooming to them.
+let shownSites = [];
+
+// Share of the control panel's width kept free when zooming to results. The
+// whole panel pushes the results to the right edge; 0 centres them on the full
+// map, under the panel. Raise it if results end up behind the controls.
+const PANEL_SHARE = 0.25;
+
+// Space the control panel covers on the left of the map, so fitted sites are
+// not hidden under it. On narrow screens the panel sits below the map instead.
+const leftPanelPadding = () => {
+  const pane = document.querySelector(".left-pane");
+  const mapRect = toRaw(map.value).getContainer().getBoundingClientRect();
+  if (!pane) return 0;
+  const covered = pane.getBoundingClientRect().right - mapRect.left;
+  return covered > 0 && covered < mapRect.width * 0.8 ? covered * PANEL_SHARE : 0;
+};
+
+// Zooms the map to the shown sites. Waits until the filter has stopped changing,
+// so dragging the time slider does not make the map jump on every step.
+let fitTimer = null;
+const fitToShownSites = () => {
+  clearTimeout(fitTimer);
+  fitTimer = setTimeout(() => {
+    if (!map.value || shownSites.length === 0) return;
+    const bounds = L.latLngBounds(shownSites.map((site) => [site.lat, site.lng]));
+    toRaw(map.value).fitBounds(bounds, {
+      paddingTopLeft: [leftPanelPadding() + 40, 60],
+      paddingBottomRight: [60, 60],
+      // Few or close-together sites would otherwise zoom in to town level and
+      // lose their surroundings; 7 keeps a region in view.
+      maxZoom: 7,
+    });
+  }, 500);
+};
+
 // Redraws the map from the loaded sites and the current site type and time selection.
 const updateMap = () => {
   if (!map.value) return;
@@ -268,11 +305,17 @@ const updateMap = () => {
     const list = types.length >= 2 ? inRange.filter((site) => hasTypes(site, types)) : [];
     compare.render(list, types);
     visibleSiteCount.value = list.length;
+    shownSites = list;
   } else {
-    const type = dataType.value[0];
-    const list = !type || type === "all" ? inRange : inRange.filter((site) => hasTypes(site, [type]));
+    // Ticked resources and site types together; Match decides whether a site
+    // needs any of them or all of them.
+    // A type ticked in both dropdowns counts once.
+    const types = [...new Set([...dataType.value, ...siteTypeFilter.value])].filter((t) => t !== "all");
+    const matches = matchMode.value === "all" ? hasTypes : hasAnyType;
+    const list = types.length === 0 ? inRange : inRange.filter((site) => matches(site, types));
     showSites(list);
     visibleSiteCount.value = list.length;
+    shownSites = list;
   }
 };
 
@@ -342,7 +385,8 @@ const handleDownloadChoice = async (format) => {
     download_format: format,
     in_bbox: bboxString,
   };
-  const resource = !compareMode.value && SITE_TYPE_RESOURCES[dataType.value[0]];
+  // The download endpoint takes one resource type; with several ticked, download them all.
+  const resource = !compareMode.value && dataType.value.length === 1 && SITE_TYPE_RESOURCES[dataType.value[0]];
   if (resource) {
     queryParams.type = resource;
   }
@@ -422,7 +466,10 @@ const handleDownloadChoice = async (format) => {
 
 // ---- Watchers ----
 
-watch([sites, dataType, compareMode, compareTypes, selectedRange], updateMap, { deep: true });
+watch([sites, dataType, siteTypeFilter, matchMode, compareMode, compareTypes, selectedRange], updateMap, { deep: true });
+
+// When the filter changes (not when the sites first load), go to the results.
+watch([dataType, siteTypeFilter, matchMode, compareMode, compareTypes, selectedRange], fitToShownSites, { deep: true });
 
 watch(() => props.showConnections, (newVal) => {
   if (!newVal && polylineLayer.value) {

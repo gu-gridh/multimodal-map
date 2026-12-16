@@ -10,7 +10,9 @@ export const maritimeencountersStore = defineStore("resources", () => {
   const tags = ref(["all"]);
   const dataSetValue = ref(["all"]);
   const necropoli = ref(["all"]);
-  const dataType = ref(["all"]);
+  const dataType = ref(["all"]); // ticked resources (data types)
+  const siteTypeFilter = ref(["all"]); // ticked archaeological site types
+  const matchMode = ref("any"); // "any": a site needs one ticked item, "all": every one
   const selectedRange = ref([RANGE_MIN, RANGE_MAX]);
   const showUnknownRange = ref(true);
   const tagsLayerVisible = ref(false);
@@ -54,6 +56,8 @@ export const maritimeencountersStore = defineStore("resources", () => {
     imgParams, 
     placeId, 
     dataType, 
+    siteTypeFilter,
+    matchMode,
     startRectangleDraw, 
     showHeatMap, 
     doneFetching,

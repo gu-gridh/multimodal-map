@@ -7,14 +7,36 @@
     </label>
   </div>
 
-  <!-- Normal mode: single data type dropdown -->
-  <div v-if="!compareMode" class="control-organisation justify-space">
-    <div class="tag-section ">
-      <div class="section-title">Site Type</div>
-      <div class="broad-controls" style="width:120px">
+  <!-- Normal mode: resources and site types, each multi-select; Match decides
+       whether a site needs any or all of the ticked items. -->
+  <div v-if="!compareMode" class="control-organisation filter-row">
+    <div class="tag-section">
+      <div class="section-title">Resources</div>
+      <div class="broad-controls" style="width:150px">
         <CategoryButtonDropdown v-model="dataType"
-          :categories="siteTypeCategories" 
-          :limit="1" styleType="dropdown" class="my-2" type="site" style="width:100%" />
+          :categories="resourceCategories"
+          styleType="multiselect" class="my-2" type="site" style="width:100%" />
+      </div>
+    </div>
+    <!-- Site Type filter, switched off for now. To bring it back, uncomment this
+         block and allSiteTypeCategories below; the map already filters on
+         siteTypeFilter together with the resources.
+    <div class="tag-section">
+      <div class="section-title">Site Type</div>
+      <div class="broad-controls" style="width:150px">
+        <CategoryButtonDropdown v-model="siteTypeFilter"
+          :categories="allSiteTypeCategories"
+          styleType="multiselect" class="my-2" type="site" style="width:100%" />
+      </div>
+    </div>
+    -->
+    <div v-if="tickedCount >= 2" class="tag-section">
+      <div class="section-title">Match</div>
+      <div class="match-toggle my-2">
+        <button type="button" :class="{ active: matchMode === 'any' }" title="Sites with at least one of the ticked items"
+          @click="matchMode = 'any'">Any</button>
+        <button type="button" :class="{ active: matchMode === 'all' }" title="Sites with every ticked item"
+          @click="matchMode = 'all'">All</button>
       </div>
     </div>
   </div>
@@ -81,16 +103,36 @@ import { maritimeencountersStore, RANGE_MIN, RANGE_MAX } from "./store";
 import { typeColor } from "./useCompareMode";
 
 const store = maritimeencountersStore();
-const { dataType, compareMode, compareTypes, sites, siteTypes, visibleSiteCount, selectedRange } = storeToRefs(store);
+const {
+  dataType, siteTypeFilter, matchMode, compareMode, compareTypes,
+  sites, siteTypes, visibleSiteCount, selectedRange,
+} = storeToRefs(store);
+
+// Site type text -> label with its site count. siteTypes comes ordered by count.
+const categoriesOf = (keep) => computed(() =>
+  Object.fromEntries(
+    siteTypes.value.filter(keep).map((t) => [t.text, `${t.text} (${t.count})`])
+  )
+);
+// Resources: the site types that say which data a site has.
+const resourceCategories = categoriesOf((t) => t.is_data_type);
+// Site Type dropdown, commented out in the template for now.
+// const allSiteTypeCategories = categoriesOf(() => true);
+
+const ticked = (list) => list.filter((t) => t !== "all").length;
+const tickedCount = computed(() => ticked(dataType.value) + ticked(siteTypeFilter.value));
 
 // Site type text -> label, data types ("which resources the site has") first,
 // then the archaeological site types; each group by number of sites.
+// Compare mode: only types some site has, as comparing empty types finds nothing.
 const siteTypeCategories = computed(() => {
   const ordered = [
     ...siteTypes.value.filter((t) => t.is_data_type),
     ...siteTypes.value.filter((t) => !t.is_data_type),
   ];
-  return Object.fromEntries(ordered.map((t) => [t.text, `${t.text} (${t.count})`]));
+  return Object.fromEntries(
+    ordered.filter((t) => t.count > 0).map((t) => [t.text, `${t.text} (${t.count})`])
+  );
 });
 
 const pointsHidden = computed(() => sites.value.length - visibleSiteCount.value);
@@ -103,11 +145,13 @@ const isFilterModified = computed(() => {
   if (compareMode.value) {
     return compareTypes.value.length > 0 || isRangeModified.value;
   }
-  return dataType.value[0] !== "all" || isRangeModified.value;
+  return tickedCount.value > 0 || isRangeModified.value;
 });
 
 function clearAll() {
   dataType.value = ["all"];
+  siteTypeFilter.value = ["all"];
+  matchMode.value = "any";
   compareTypes.value = [];
   compareMode.value = false;
   selectedRange.value = [RANGE_MIN, RANGE_MAX];
@@ -289,6 +333,32 @@ function clearAll() {
 .slideactive {
   transition: all 0.4s;
   opacity: 1.0;
+}
+
+/* Resources, Site Type and Match side by side */
+#app .filter-row {
+  gap: 16px;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
+.match-toggle {
+  display: flex;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.match-toggle button {
+  padding: 4px 12px;
+  font-size: 0.9em;
+  background: rgba(255, 255, 255, 0.7);
+  color: #333;
+  cursor: pointer;
+}
+
+.match-toggle button.active {
+  background: var(--theme-3);
+  color: white;
 }
 
 .slider-widget {
