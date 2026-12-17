@@ -24,6 +24,9 @@ export const maritimeencountersStore = defineStore("resources", () => {
   const areMapPointsLoaded = ref(false);
   const placeId = ref(null);
   const startRectangleDraw = ref(false);
+  // Download window, and its settings while the user draws an area for it.
+  const showDownloadDialog = ref(false);
+  const pendingAreaDownload = ref(null);
   const showHeatMap = ref(false);
   const doneFetching = ref(false);
 
@@ -53,6 +56,8 @@ export const maritimeencountersStore = defineStore("resources", () => {
     siteTypeFilter,
     matchMode,
     startRectangleDraw, 
+    showDownloadDialog,
+    pendingAreaDownload,
     showHeatMap, 
     doneFetching,
     sites,

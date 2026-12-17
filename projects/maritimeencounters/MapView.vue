@@ -13,6 +13,7 @@ import Login from "./Login.vue";
 import { onMounted, watch } from "vue";
 import { nextTick } from "vue";
 import Title from "./Title.vue"
+import DownloadDialog from "./DownloadDialog.vue"
 
 const store = mapStore();
 const maritimeencounters = maritimeencountersStore();
@@ -42,8 +43,8 @@ watch(
   { immediate: true }
 );
 
-const startRectangleDraw = () => {
-  maritimeencounters.startRectangleDraw = true;
+const openDownload = () => {
+  maritimeencounters.showDownloadDialog = true;
 };
 
 const toggleHeatMap = () => {
@@ -68,6 +69,7 @@ const toggleLoginVisilibity = async () => {
 <template>
   <About :visibleAbout="visibleAbout" @close="visibleAbout = false" />
   <Login :visibleLogin="visibleLogin" @close="visibleLogin = false" />
+  <DownloadDialog />
   <MainLayout>
     <template #search>
       <Title @toggle-about="toggleAboutVisibility" @toggle-login="toggleLoginVisilibity"/>
@@ -77,7 +79,7 @@ const toggleLoginVisilibity = async () => {
     <template #background>
       <div class="map-container">
         <div class="map-buttons">
-          <button  v-if="maritimeencounters.doneFetching" @click="startRectangleDraw" class="map-button" >
+          <button v-if="maritimeencounters.doneFetching" @click="openDownload" class="map-button" title="Download data">
             <img src="/images/download.svg" alt="Download" />
           </button>
           <button v-if="maritimeencounters.doneFetching" @click="toggleHeatMap" class="map-button">

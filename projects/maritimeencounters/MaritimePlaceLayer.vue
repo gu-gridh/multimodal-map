@@ -15,6 +15,7 @@ import "leaflet-draw";
 import "leaflet-draw/dist/leaflet.draw.css";
 import "leaflet.heat";
 import { typeColor, pieIcon } from "./markerIcons";
+import { downloadResources } from "./download";
 import alandData from './polygons/aland_simplified.json';
 import belgiumData from './polygons/belgium_simplified.json';
 import czechData from './polygons/czech_simplified.json';
@@ -45,9 +46,6 @@ const {
   dataType, siteTypeFilter, matchMode, sites, visibleSiteCount, selectedRange,
 } = storeToRefs(store);
 const isLoading = ref(false);
-const showDownloadChoice = ref(false);
-const drawnRectangleBounds = ref(null);
-const drawnRectangleLayer = ref(null);
 const drawnItems = ref(null);
 
 //Heatmap
@@ -57,20 +55,6 @@ const heatmapPoints = ref([]);
 let hoverPopup = ref(null);
 let polylineLayer = ref(null);
 let rectangleDrawer = null;
-
-// Site type -> resource key of the download endpoint, for the data types that
-// come from a resource table (see site_data_types.py in the backend).
-const SITE_TYPE_RESOURCES = {
-  "Radiocarbon": "radiocarbon_dates",
-  "Findspot": "individual_samples",
-  "Metalwork": "metalwork",
-  "Metal Analysis": "metal_analysis",
-  "aDNA": "dna_samples",
-  "Samples": "new_samples",
-  "Boat": "boats",
-  "Late Neolithic House": "lnhouses",
-  "Landing Point": "landing_points",
-};
 
 const props = defineProps({
   mapOptions: {
@@ -161,6 +145,7 @@ const loadSites = async () => {
     store.siteTypes = await typesRes.json();
 
     const loaded = [];
+    const outOfRange = [];
     let nextUrl = API_ENDPOINTS.MAP_SITES;
     while (nextUrl) {
       const res = await fetch(secureUrl(nextUrl), { headers });
@@ -170,6 +155,12 @@ const loadSites = async () => {
       data.features.forEach((feature) => {
         const [lng, lat] = feature.geometry?.coordinates || [];
         if (isNaN(lat) || isNaN(lng)) return;
+        // Coordinates outside latitude/longitude (e.g. grid metres stored as
+        // degrees) would make the clusters draw nothing at all; leave them out.
+        if (Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+          outOfRange.push(`#${feature.id} ${feature.properties.name} (${lat}, ${lng})`);
+          return;
+        }
         loaded.push({
           id: feature.id,
           name: feature.properties.name,
@@ -183,6 +174,9 @@ const loadSites = async () => {
       nextUrl = data.next;
     }
     store.sites = loaded;
+    if (outOfRange.length) {
+      console.warn(`${outOfRange.length} sites left off the map, coordinates out of range:\n${outOfRange.join("\n")}`);
+    }
   } finally {
     isLoading.value = false;
   }
@@ -345,148 +339,25 @@ const updateMap = () => {
   shownSites = list;
 };
 
-// ---- Download helpers ----
+// ---- Download of a drawn area ----
 
-const fetchAllSites = async (initialUrl) => {
-  let allData = [];
-  let nextUrl = initialUrl;
+// Downloads with the settings chosen in the download window, inside the
+// rectangle just drawn, then removes the rectangle.
+const downloadArea = async (layer) => {
+  const settings = store.pendingAreaDownload;
+  store.pendingAreaDownload = null;
+  drawnItems.value?.removeLayer(layer);
+  if (!settings) return;
 
+  const bounds = layer.getBounds();
+  const bbox = [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()].join(",");
   isLoading.value = true;
-  const token = sessionStorage.getItem("authToken");
-
-  while (nextUrl) {
-    try {
-      const res = await fetch(nextUrl.replace(/^http:/, "https:"), {
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Token ${token}`,
-        },
-      });
-      if (!res.ok) throw new Error("Failed to fetch data");
-      const data = await res.json();
-      allData = allData.concat(data.features);
-      nextUrl = data.next ? data.next.replace(/^http:/, "https:") : null;
-    } catch (err) {
-      console.error("Error fetching data:", err);
-      throw err;
-    }
-  }
-
-  isLoading.value = false;
-  return allData;
-};
-
-const downloadJSON = (data, filename) => {
-  const jsonStr = JSON.stringify(data, null, 2);
-  const blob = new Blob([jsonStr], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-
-  URL.revokeObjectURL(url);
-};
-
-const handleDownloadChoice = async (format) => {
-  showDownloadChoice.value = false;
-
-  if (!drawnRectangleBounds.value) return;
-
-  const bounds = drawnRectangleBounds.value;
-  const southWest = bounds.getSouthWest();
-  const northEast = bounds.getNorthEast();
-  const bboxString = `${southWest.lng},${southWest.lat},${northEast.lng},${northEast.lat}`;
-  const token = await waitForAuthToken();
-
-  if (drawnRectangleLayer.value && drawnItems.value) {
-    drawnItems.value.removeLayer(drawnRectangleLayer.value);
-    drawnRectangleLayer.value = null;
-  }
-  drawnRectangleBounds.value = null;
-
-  const baseUrl = API_ENDPOINTS.DATA;
-  const queryParams = {
-    download_format: format,
-    in_bbox: bboxString,
-  };
-  // The download endpoint takes one resource type; with several ticked, download them all.
-  const resource = dataType.value.length === 1 && SITE_TYPE_RESOURCES[dataType.value[0]];
-  if (resource) {
-    queryParams.type = resource;
-  }
-  const [minYear, maxYear] = selectedRange.value.map(Math.round);
-  if (minYear > RANGE_MIN || maxYear < RANGE_MAX) {
-    queryParams.min_year = minYear;
-    queryParams.max_year = maxYear;
-  }
-
-  let downloadUrl = `${baseUrl}?${new URLSearchParams(queryParams).toString()}`;
-
-  if (format === "csv") {
-    if (!token) {
-      console.error("No auth token found");
-      return;
-    }
-
-    try {
-      const res = await fetch(downloadUrl, {
-        headers: {
-          Authorization: `Token ${token}`,
-          Accept: "application/zip"
-        }
-      });
-
-      if (!res.ok) {
-        const msg = await res.text();
-        console.error("CSV Download Error:", res.status, msg);
-        return;
-      }
-
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "exported_csv.zip";
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      console.error("error downloading CSV:", err);
-    }
-
-    return;
-  } else if (format === "json") {
-    try {
-      const res = await fetch(downloadUrl, {
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Token ${token}`,
-        }
-      });
-
-      if (!res.ok) throw new Error("failed to fetch JSON data");
-
-      const jsonData = await res.json();
-
-      let delay = 0;
-      for (const key in jsonData) {
-        if (Object.prototype.hasOwnProperty.call(jsonData, key)) {
-          const fileData = jsonData[key];
-          const filename = key.toLowerCase() + ".json";
-          setTimeout(() => {
-            downloadJSON(fileData, filename);
-          }, delay);
-          delay += 500;
-        }
-      }
-    } catch (error) {
-      console.error("error fetching JSON data.", error);
-    }
+  try {
+    await downloadResources({ ...settings, bbox });
+  } catch (e) {
+    alert(e.message);
+  } finally {
+    isLoading.value = false;
   }
 };
 
@@ -600,10 +471,8 @@ onMounted(async () => {
       const layer = e.layer;
 
       if (layerType === "rectangle") {
-        drawnRectangleLayer.value = layer;
-        drawnRectangleBounds.value = layer.getBounds();
-        showDownloadChoice.value = true;
-        drawnItems.value?.addLayer(e.layer);
+        drawnItems.value?.addLayer(layer);
+        downloadArea(layer);
       }
     });
 
@@ -696,14 +565,6 @@ onMounted(async () => {
     </div>
   </div>
 
-  <!-- Download Choice -->
-  <div v-if="showDownloadChoice" class="download-choice-modal">
-    <div class="modal-content">
-      <h3>Select Download Format</h3>
-      <button @click="handleDownloadChoice('csv')">CSV</button>
-      <button @click="handleDownloadChoice('json')">JSON</button>
-    </div>
-  </div>
 </template>
 
 <style scoped>
@@ -741,45 +602,6 @@ onMounted(async () => {
 
 :deep(.marker-cluster-large div) {
   background-color: #2b8cbe !important;
-}
-
-.download-choice-modal {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100vw;
-  height: 100vh;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 10000;
-}
-
-.modal-content {
-  background: white;
-  padding: 20px;
-  border-radius: 8px;
-  text-align: center;
-}
-
-.modal-content h3 {
-  margin-bottom: 20px;
-}
-
-.modal-content button {
-  margin: 10px;
-  padding: 10px 20px;
-  border: none;
-  border-radius: 5px;
-  cursor: pointer;
-  background: var(--theme-3);
-  color: white;
-  font-size: 16px;
-}
-
-.modal-content button:hover {
-  background: var(--theme-4);
 }
 
 /* Pie markers: the SVG is the whole marker */
