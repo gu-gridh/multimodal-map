@@ -7,6 +7,7 @@ const API_ENDPOINTS = {
     SEARCH: `${API_BASE}/api/resources/search/`,
     MAP_SITES: `${API_BASE}/api/resources/map_sites/`,
     SITE_TYPES: `${API_BASE}/api/resources/site_types/`,
+    ISOTOPE_MATCHES: `${API_BASE}/api/resources/isotope_matches/`,
     COMMON_SITES: `${API_BASE}/api/resources/common_sites/`,
     SITE_RESOURCES: `${API_BASE}/api/resources/site_resources/`,
     DATA: `${API_BASE}/api/resources/data/`,

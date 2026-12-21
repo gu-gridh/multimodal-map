@@ -51,6 +51,7 @@ const toggleHeatMap = () => {
   maritimeencounters.showHeatMap = !maritimeencounters.showHeatMap;
 };
 
+
 onMounted(() => {
   visibleLogin.value = true;
 })
@@ -85,6 +86,14 @@ const toggleLoginVisilibity = async () => {
           <button v-if="maritimeencounters.doneFetching" @click="toggleHeatMap" class="map-button">
             <img src="/images/heat.svg" alt="Heatmap" />
           </button>
+          <router-link
+            v-if="maritimeencounters.doneFetching"
+            to="/similarity"
+            class="map-button"
+            title="Lead isotope similarity: which mines' ores are most like each site's metal"
+          >
+            <img src="/images/isotope.svg" alt="Lead isotope similarity" />
+          </router-link>
         </div>
         <MapComponent 
           :shouldAutoMove="true" 

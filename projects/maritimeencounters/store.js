@@ -28,6 +28,11 @@ export const maritimeencountersStore = defineStore("resources", () => {
   const showDownloadDialog = ref(false);
   const pendingAreaDownload = ref(null);
   const showHeatMap = ref(false);
+  // Lead isotope similarity page: samples, sites and closest mines from
+  // /isotope_matches/, fetched on first use (isotopeData.js).
+  const isotopeData = shallowRef(null);
+  // The large lead isotope chart window, for the selected site.
+  const showIsotopeChart = ref(false);
   const doneFetching = ref(false);
 
   // Sites are fetched once with their site types and filtered on the client.
@@ -59,6 +64,8 @@ export const maritimeencountersStore = defineStore("resources", () => {
     showDownloadDialog,
     pendingAreaDownload,
     showHeatMap, 
+    isotopeData,
+    showIsotopeChart,
     doneFetching,
     sites,
     siteTypes,

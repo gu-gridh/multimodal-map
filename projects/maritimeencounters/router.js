@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from "vue-router";
 import MapView from "./MapView.vue";
 import PlaceView from "./PlaceView.vue";
+import SimilarityView from "./SimilarityView.vue";
 
 const router = createRouter({
   history: createWebHistory(),
@@ -9,6 +10,11 @@ const router = createRouter({
       path: "/",
       name: "home",
       component: MapView,
+    },
+    {
+      path: "/similarity",
+      name: "similarity",
+      component: SimilarityView,
     },
     {
       path: "/:type-:id",
