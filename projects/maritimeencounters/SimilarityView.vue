@@ -1,8 +1,11 @@
 <script setup>
 // The lead isotope similarity page (/similarity), opened from the similarity button on
-// the map: which mines' ores have lead most like the metal at each site, as an overview
-// map, a ranking of mines and a region table, with downloads for publication.
-import { onMounted, ref } from "vue";
+// the map: which ore regions the metal at each site is consistent with, by lead isotopes,
+// as an overview map, a ranking of regions and a region table, with downloads for publication.
+import { onMounted, ref, watch } from "vue";
+import { storeToRefs } from "pinia";
+import { mapStore } from "@/stores/store";
+import { maritimeencountersStore } from "./store";
 import MainLayout from "@/MainLayout.vue";
 import Title from "./Title.vue";
 import About from "./About.vue";
@@ -19,6 +22,20 @@ const visibleLogin = ref(!sessionStorage.getItem("authToken"));
 const error = ref(null);
 const busy = ref(false);
 const mapRef = ref(null);
+
+// One thing picked at a time: a site or mine, or an ore region.
+const { selectedRegion, closeWithin } = storeToRefs(maritimeencountersStore());
+const { selectedFeature } = storeToRefs(mapStore());
+watch(selectedFeature, (id) => { if (id != null) selectedRegion.value = null; });
+watch(selectedRegion, (name) => { if (name) selectedFeature.value = undefined; });
+
+// A stricter or looser "close": the matches for it.
+watch(closeWithin, (value) => {
+  ensureIsotopeData(value).catch((e) => {
+    console.error(e);
+    error.value = "Could not load the lead isotope data.";
+  });
+});
 
 onMounted(() => {
   ensureIsotopeData().catch((e) => {

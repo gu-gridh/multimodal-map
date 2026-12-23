@@ -116,7 +116,7 @@ const svgLegend = (legend, left, bottom) => {
     if (l.kind === "line") {
       out += `<line x1="${cx - 8}" y1="${cy}" x2="${cx + 8}" y2="${cy}" stroke="${l.color}" stroke-width="2.5"${l.dash ? ` stroke-dasharray="${l.dash}"` : ""}/>`;
     } else {
-      out += svgPoint({ r: l.r || 5, fill: l.kind === "ring" ? "#ffffff" : l.color, stroke: l.kind === "ring" ? l.color : "#ffffff",
+      out += svgPoint({ r: l.r || 5, fill: l.kind === "ring" ? "#ffffff" : l.color, stroke: l.kind === "ring" ? l.color : l.edge || "#ffffff",
         strokeWidth: l.kind === "ring" ? 1.5 : 1, label: l.number, labelColor: TEXT }, [cx, cy]);
     }
     out += `<text x="${cx + 16}" y="${cy}" dominant-baseline="central">${escapeXml(l.label)}</text>`;

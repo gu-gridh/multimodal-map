@@ -33,6 +33,11 @@ export const maritimeencountersStore = defineStore("resources", () => {
   const isotopeData = shallowRef(null);
   // The large lead isotope chart window, for the selected site.
   const showIsotopeChart = ref(false);
+  // The ore region (province) picked on the similarity page; a site or mine is picked
+  // through mapStore().selectedFeature instead. Only one of the two is set at a time.
+  const selectedRegion = ref(null);
+  // How close an ore must be to a site's sample to count, in analytical errors.
+  const closeWithin = ref(3);
   const doneFetching = ref(false);
 
   // Sites are fetched once with their site types and filtered on the client.
@@ -66,6 +71,8 @@ export const maritimeencountersStore = defineStore("resources", () => {
     showHeatMap, 
     isotopeData,
     showIsotopeChart,
+    selectedRegion,
+    closeWithin,
     doneFetching,
     sites,
     siteTypes,

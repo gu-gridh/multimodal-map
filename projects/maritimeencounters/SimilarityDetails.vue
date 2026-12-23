@@ -1,91 +1,212 @@
 <script setup>
-// Right side of the similarity page, for the selected site or mine. A site: its three
-// closest mines, numbered and coloured as on the map, and the button for the isotope
-// chart. A mine: the sites it is the close best match for (click one to go to it).
+// Right side of the similarity page, for what is picked. A site: the ore regions it is
+// consistent with, its closest mines, and the button for the isotope chart. A mine: the
+// sites it has a close ore for. An ore region: the sites consistent with it, and its mines.
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
 import { mapStore } from "@/stores/store";
 import { maritimeencountersStore } from "./store";
 import { isClose, summarize } from "./isotopeData";
-import { MATCH_COLORS } from "./isotopeColors";
+import { CATEGORY, REGION_COLOR } from "./isotopeColors";
 
 const store = maritimeencountersStore();
-const { isotopeData: data } = storeToRefs(store);
+const { isotopeData: data, selectedRegion } = storeToRefs(store);
 const { selectedFeature } = storeToRefs(mapStore());
 
-const site = computed(() => data.value?.sites[selectedFeature.value] ?? null);
-const matches = computed(() => data.value?.matches[selectedFeature.value] ?? []);
 const summary = computed(() => (data.value ? summarize(data.value) : null));
+const picked = computed(() => data.value?.sites[selectedFeature.value] ?? null);
+const site = computed(() => (picked.value && !picked.value.mine
+  ? summary.value.sites.find((s) => s.id === Number(selectedFeature.value)) : null));
+const mine = computed(() => (picked.value?.mine
+  ? summary.value.mines.find((m) => m.id === Number(selectedFeature.value)) : null));
+const region = computed(() => (!picked.value && selectedRegion.value
+  ? summary.value?.regions.find((r) => r.name === selectedRegion.value) : null));
 
-// A mine: sites whose closest match it is, close ones first.
-const mineSites = computed(() => {
-  if (!site.value?.mine || !summary.value) return { close: [], weak: [] };
-  const best = summary.value.sites.filter((s) => s.best.mine_id === Number(selectedFeature.value))
-    .sort((a, b) => a.best.distance - b.best.distance);
-  return { close: best.filter((s) => s.close), weak: best.filter((s) => !s.close) };
-});
+const sitesById = computed(() => new Map(summary.value?.sites.map((s) => [s.id, s]) ?? []));
+const byName = (ids) => ids.map((id) => sitesById.value.get(id)).sort((a, b) => a.name.localeCompare(b.name));
+const mineSites = computed(() => (mine.value
+  ? byName(summary.value.sites.filter((s) => s.closeMines.includes(mine.value.id)).map((s) => s.id)) : []));
+const regionMines = computed(() => (region.value
+  ? summary.value.mines.filter((m) => region.value.mines.includes(m.id)) : []));
+
+const samples = computed(() => site.value?.matches[0]?.samples ?? 0);
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const dot = (s) => ({ background: CATEGORY[s.category].fill, borderColor: CATEGORY[s.category].stroke });
+
+const clear = () => { selectedFeature.value = undefined; selectedRegion.value = null; };
+const pickRegion = (name) => { selectedRegion.value = name; };
 </script>
 
 <template>
-  <div v-if="site" class="similarity-details">
-    <button class="similarity-details-close" title="Show all" @click="selectedFeature = undefined">✕</button>
-    <div class="similarity-details-kind">{{ site.mine ? "Mine" : "Site" }} · {{ site.region }}</div>
-    <h3>{{ site.name }}</h3>
+  <div v-if="site || mine || region" class="similarity-details">
+    <button class="similarity-details-close" title="Show all" @click="clear">✕</button>
 
-    <!-- A site: its closest mines -->
-    <template v-if="!site.mine">
-      <div class="similarity-details-title">Most similar mines</div>
-      <div v-for="(m, i) in matches" :key="m.mine_id" class="similarity-details-row clickable"
-        @click="selectedFeature = m.mine_id">
-        <span class="similarity-rank" :style="{ background: MATCH_COLORS[i] }">{{ i + 1 }}</span>
-        <span class="similarity-details-name">
-          {{ data.sites[m.mine_id].name }}
-          <small>{{ data.sites[m.mine_id].region }}</small>
-        </span>
-        <span class="similarity-details-value" :class="{ weak: !isClose(data, m.distance) }">
-          {{ isClose(data, m.distance) ? "close" : "weak" }}<small>{{ m.distance }} err.</small>
-        </span>
-      </div>
-      <div class="similarity-details-note">
-        {{ matches[0]?.samples }} sample{{ matches[0]?.samples === 1 ? "" : "s" }} analysed at this site.
-        Distance in analytical errors; close is {{ data.meta.max_distance }} or less.
-      </div>
+    <!-- A site: the ore regions it is consistent with -->
+    <template v-if="site">
+      <div class="similarity-details-kind">Site · {{ site.region }}</div>
+      <h3>{{ site.name }}</h3>
+      <template v-if="site.consistent.length">
+        <div class="similarity-details-title">
+          Consistent with {{ plural(site.consistent.length, "ore region") }}
+        </div>
+        <div class="similarity-details-scroll">
+          <div v-for="c in site.consistent" :key="c.region" class="similarity-details-row clickable"
+            :title="`Show ${c.region} on the map`" @click="pickRegion(c.region)">
+            <span class="similarity-details-name">{{ c.region }}</span>
+            <span class="similarity-details-share" :title="`${c.samples_within} of ${samples} samples close`">
+              <span :style="{ width: `${(100 * c.samples_within) / samples}%` }"></span>
+            </span>
+            <span class="similarity-details-value">{{ c.samples_within }}/{{ samples }}</span>
+          </div>
+        </div>
+        <div class="similarity-details-note">
+          The bar shows how many of the site's {{ plural(samples, "sample") }} have an ore from the
+          region within {{ data.meta.max_distance }} analytical errors.
+        </div>
+      </template>
+      <template v-else>
+        <div class="similarity-details-title">No ore region close</div>
+        <div class="similarity-details-note">
+          None of its {{ plural(samples, "sample") }} is within {{ data.meta.max_distance }} analytical
+          errors of an ore we have. Nearest: {{ site.nearest?.region }}, {{ site.nearest?.distance }} errors.
+          The metal may come from a region without ore data here.
+        </div>
+      </template>
+
+      <details class="similarity-details-more">
+        <summary>Closest single mines</summary>
+        <div class="similarity-details-note">
+          Not stable: small measurement differences often change this order.
+        </div>
+        <div v-for="m in site.matches" :key="m.mine_id" class="similarity-details-row clickable"
+          @click="selectedFeature = m.mine_id">
+          <span class="similarity-details-name">
+            {{ data.sites[m.mine_id].name }} <small>{{ data.sites[m.mine_id].region }}</small>
+          </span>
+          <span class="similarity-details-value" :class="{ weak: !isClose(data, m.distance) }">
+            {{ m.distance }} err.
+          </span>
+        </div>
+      </details>
       <button class="similarity-open-chart" @click="store.showIsotopeChart = true">Open isotope chart</button>
     </template>
 
-    <!-- A mine: the sites it is the best match for -->
-    <template v-else>
-      <div class="similarity-details-title">
-        Close best match for {{ mineSites.close.length }} site{{ mineSites.close.length === 1 ? "" : "s" }}
+    <!-- A mine: the sites it has a close ore for -->
+    <template v-else-if="mine">
+      <div class="similarity-details-kind">
+        Mine ·
+        <button class="similarity-details-link" @click="pickRegion(mine.region)">{{ mine.region }}</button>
       </div>
+      <h3>{{ mine.name }}</h3>
+      <div class="similarity-details-title">Has an ore close to {{ plural(mineSites.length, "site") }}</div>
       <div class="similarity-details-scroll">
-        <div v-for="s in mineSites.close" :key="s.id" class="similarity-details-row clickable"
-          @click="selectedFeature = s.id">
+        <div v-for="s in mineSites" :key="s.id" class="similarity-details-row clickable" @click="selectedFeature = s.id">
+          <span class="similarity-dot" :style="dot(s)"></span>
           <span class="similarity-details-name">{{ s.name }} <small>{{ s.region }}</small></span>
-          <span class="similarity-details-value">{{ s.best.distance }} err.</span>
         </div>
-        <details v-if="mineSites.weak.length" class="similarity-details-weak">
-          <summary>Also the closest, but weak, for {{ mineSites.weak.length }} site(s)</summary>
-          <div v-for="s in mineSites.weak" :key="s.id" class="similarity-details-row clickable"
-            @click="selectedFeature = s.id">
-            <span class="similarity-details-name">{{ s.name }} <small>{{ s.region }}</small></span>
-            <span class="similarity-details-value weak">{{ s.best.distance }} err.</span>
-          </div>
-        </details>
       </div>
-      <div v-if="!mineSites.close.length && !mineSites.weak.length" class="similarity-details-note">
-        No site has this mine as its closest match.
+      <div v-if="!mineSites.length" class="similarity-details-note">
+        None of its ores is within {{ data.meta.max_distance }} analytical errors of a site's sample.
       </div>
     </template>
 
+    <!-- An ore region: the sites consistent with it, and its mines -->
+    <template v-else>
+      <div class="similarity-details-kind">Ore region</div>
+      <h3><span class="similarity-dot" :style="{ background: REGION_COLOR, borderColor: '#ffffff' }"></span>
+        {{ region.name }}</h3>
+      <div class="similarity-details-sub">{{ plural(region.mines.length, "mine") }}, {{ plural(region.ores, "ore sample") }}</div>
+      <div class="similarity-details-title">Only consistent region for {{ plural(region.only.length, "site") }}</div>
+      <div class="similarity-details-scroll">
+        <div v-for="s in byName(region.only)" :key="s.id" class="similarity-details-row clickable"
+          @click="selectedFeature = s.id">
+          <span class="similarity-dot" :style="dot(s)"></span>
+          <span class="similarity-details-name">{{ s.name }} <small>{{ s.region }}</small></span>
+        </div>
+      </div>
+      <details v-if="region.shared.length" class="similarity-details-more" open>
+        <summary>One of several regions for {{ plural(region.shared.length, "site") }}</summary>
+        <div class="similarity-details-scroll">
+          <div v-for="s in region.shared.map((id) => sitesById.get(id))" :key="s.id" class="similarity-details-row clickable"
+            @click="selectedFeature = s.id">
+            <span class="similarity-dot" :style="dot(s)"></span>
+            <span class="similarity-details-name">{{ s.name }} <small>{{ s.region }}</small></span>
+            <span class="similarity-details-value weak">{{ s.consistent.length }} regions</span>
+          </div>
+        </div>
+      </details>
+      <details class="similarity-details-more">
+        <summary>Its mines</summary>
+        <div class="similarity-details-scroll">
+          <div v-for="m in regionMines" :key="m.id" class="similarity-details-row clickable" @click="selectedFeature = m.id">
+            <span class="similarity-details-name">{{ m.name }}</span>
+            <span class="similarity-details-value weak">{{ plural(m.count, "site") }}</span>
+          </div>
+        </div>
+      </details>
+    </template>
+
     <div class="similarity-details-caveat">
-      Lead from different mines can look alike: a close match shows the metal could come
-      from that mine, not that it does.
+      Lead from different ore regions can look alike: "consistent with" means the metal
+      could come from there, not that it does.
     </div>
   </div>
 </template>
 
 <style scoped>
+.similarity-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+.similarity-details-share {
+  width: 70px;
+  height: 8px;
+  border-radius: 4px;
+  background: #eeeeee;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.similarity-details-share span {
+  display: block;
+  height: 100%;
+  background: #1757ac;
+  border-radius: 4px;
+}
+
+.similarity-details-sub {
+  margin: -6px 0 10px;
+  color: #666666;
+  font-size: 12px;
+}
+
+.similarity-details-link {
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  color: #1b64be;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.similarity-details-more {
+  margin-top: 10px;
+}
+
+.similarity-details-more summary {
+  cursor: pointer;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
 .similarity-details {
   position: absolute;
   top: 80px;
@@ -154,18 +275,6 @@ h3 {
   background: #f3f3f3;
 }
 
-.similarity-rank {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-  font-size: 12px;
-  color: #191919; /* white would be under 3:1 on the orange and aqua */
-  flex-shrink: 0;
-}
 
 .similarity-details-name {
   flex: 1;
@@ -194,12 +303,6 @@ h3 {
   overflow-y: auto;
 }
 
-.similarity-details-weak summary {
-  cursor: pointer;
-  color: #666666;
-  font-size: 12px;
-  margin: 6px 0 2px;
-}
 
 .similarity-details-note {
   margin-top: 8px;
