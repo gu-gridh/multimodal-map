@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:all": "node ./build-all-projects.mjs",
     "preview": "vite preview --port 4173",
     "reformat": "prettier -w src/ projects/ --ignore-path .gitignore",
     "lint": "eslint . --ext .vue,.js,.jsx,.cjs,.mjs --fix --ignore-path .gitignore"
