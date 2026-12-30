@@ -14,8 +14,6 @@ const projects = readdirSync("projects", { withFileTypes: true })
 
 const failed = [];
 
-console.log(`Found ${projects.length} projects`);
-
 for (const project of projects) {
   console.log(`\n--- Building ${project} ---\n`);
 
